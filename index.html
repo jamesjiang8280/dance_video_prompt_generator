@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0910">
+  <title>热舞提示词工坊 · Hot Dance Prompt Studio</title>
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">HD</div>
+        <div class="brand-copy">
+          <p class="eyebrow">HOT DANCE PROMPT STUDIO</p>
+          <h1>热舞提示词工坊</h1>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span class="status-pill"><span class="status-dot"></span>本地离线</span>
+        <span class="status-pill status-pill-adult">ADULT 18+</span>
+        <button class="btn btn-ghost btn-small" id="resetBtn" type="button">重置</button>
+      </div>
+    </header>
+
+    <section class="stepper-shell" aria-label="构建步骤">
+      <nav class="stepper" id="stepper"></nav>
+      <div class="progress-track" aria-hidden="true"><span id="progressBar"></span></div>
+    </section>
+
+    <main class="layout">
+      <section class="main-panel" aria-live="polite">
+        <div class="panel-head" id="panelHead">
+          <p class="panel-kicker" id="panelKicker"></p>
+          <h2 id="panelTitle"></h2>
+          <p class="panel-desc" id="panelDesc"></p>
+        </div>
+
+        <div class="panel-body">
+          <!-- 01 · TARGET -->
+          <section class="step-panel" data-step="0">
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">画面类型</span><span class="field-hint">先决定视频还是静态写真</span></div>
+              </div>
+              <div class="choice-grid choice-grid-2" id="kindGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">目标平台</span><span class="field-hint" id="platformHint"></span></div>
+              </div>
+              <div class="choice-grid" id="platformGrid"></div>
+              <p class="field-note" id="platformNote"></p>
+            </div>
+
+            <div class="two-col">
+              <div class="field-group" id="durationGroup">
+                <div class="field-head"><span class="field-label">时长</span></div>
+                <div class="pill-row" id="durationGrid"></div>
+              </div>
+              <div class="field-group">
+                <div class="field-head"><span class="field-label">画幅</span></div>
+                <div class="pill-row" id="aspectGrid"></div>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">参考关系</span><span class="field-hint">决定哪些内容需要锁定</span></div>
+              </div>
+              <div class="choice-grid choice-grid-2" id="refModeGrid"></div>
+              <div class="ref-note" id="refModeNote"></div>
+            </div>
+
+            <div class="two-col" id="firstFrameFields" hidden>
+              <div class="field-group" id="refFramingGroup">
+                <div class="field-head"><span class="field-label" id="refFramingLabel">参考帧景别</span></div>
+                <div class="choice-grid" id="refFramingGrid"></div>
+                <p class="field-note" id="refFramingNote">首帧模式会沿用参考图的构图。</p>
+              </div>
+              <div class="field-group" id="refPostureGroup">
+                <div class="field-head"><span class="field-label" id="refPostureLabel">首帧姿态</span></div>
+                <div class="choice-grid" id="refPostureGrid"></div>
+                <p class="field-note" id="refPostureNote">坐姿参考图只安排坐姿动作。</p>
+              </div>
+            </div>
+
+            <div class="field-group" id="referenceImagesGroup" hidden>
+              <div class="field-head">
+                <div><span class="field-label">参考图</span><span class="field-hint" id="referenceImagesHint"></span></div>
+              </div>
+              <div class="ref-slot-list" id="referenceSlots"></div>
+              <p class="field-note">仅在本机预览，不会上传或分析。刷新页面后需重新选择图片；提示词中的 Picture 编号以这里的启用顺序为准。</p>
+            </div>
+            <input id="refImageInput" type="file" accept="image/*" hidden>
+
+            <label class="switch-row" id="audioToggleRow">
+              <span>
+                <strong>包含音乐 / 环境声建议</strong>
+                <small>仅对支持音频的平台生效；可关闭。</small>
+              </span>
+              <span class="switch">
+                <input type="checkbox" id="includeAudio">
+                <span class="switch-track" aria-hidden="true"></span>
+              </span>
+            </label>
+          </section>
+
+          <!-- 02 · MOOD -->
+          <section class="step-panel" data-step="1" hidden>
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">舞种</span><span class="field-hint">影响推荐动作、BPM 和音乐</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="genreGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">辣度</span><span class="field-hint">只调整气场与镜头语气，不改变成人边界</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="heatGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">表情与眼神</span><span class="field-hint">热辣感主要靠这里</span></div>
+              </div>
+              <div class="choice-grid" id="expressionGrid"></div>
+            </div>
+
+            <div class="field-group" id="bpmGroup">
+              <div class="field-head">
+                <div><span class="field-label">BPM</span><span class="field-hint">默认跟随舞种，可微调</span></div>
+              </div>
+              <select id="bpmSelect" class="select" aria-label="BPM"></select>
+            </div>
+          </section>
+
+          <!-- 03 · LOOK -->
+          <section class="step-panel" data-step="2" hidden>
+            <div class="lock-banner" id="lookLock" hidden>
+              <div>
+                <strong>参考帧模式已锁定造型</strong>
+                <span>当前参考模式从参考帧继承人物外观、发型和服装；要重新造型，请改用角色参考。</span>
+              </div>
+              <button class="btn btn-small btn-ghost" type="button" data-action="switch-character">改用角色参考</button>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">服装</span><span class="field-hint">一套主造型，最多两个配饰</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="outfitGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">发型</span><span class="field-hint">写清楚运动时头发如何跟随</span></div>
+              </div>
+              <div class="choice-grid" id="hairGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">妆容</span><span class="field-hint">一个主妆效 + 一个唇色</span></div>
+              </div>
+              <div class="choice-grid" id="makeupGrid"></div>
+            </div>
+          </section>
+
+          <!-- 04 · SET -->
+          <section class="step-panel" data-step="3" hidden>
+            <div class="lock-banner" id="stageLock" hidden>
+              <div>
+                <strong>参考帧模式已锁定场景与光线</strong>
+                <span>当前参考模式的环境、灯光和色调从参考帧继承；要重新布景，请改用角色参考。</span>
+              </div>
+              <button class="btn btn-small btn-ghost" type="button" data-action="switch-character">改用角色参考</button>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">场景</span><span class="field-hint">选一个场景，不要在一次生成里换景</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="sceneGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">灯光</span><span class="field-hint">一个主光方向，最多加一点轮廓光</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="lightingGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">色调</span><span class="field-hint">颜色不超过三个主色</span></div>
+              </div>
+              <div class="choice-grid" id="colorGrid"></div>
+            </div>
+          </section>
+
+          <!-- 05 · CAMERA -->
+          <section class="step-panel" data-step="4" hidden>
+            <div class="lock-banner" id="cameraLock" hidden>
+              <div>
+                <strong>参考帧模式已锁定构图与角度</strong>
+                <span>当前参考模式从参考帧继承构图；你仍可以选择一个运镜。</span>
+              </div>
+              <button class="btn btn-small btn-ghost" type="button" data-action="switch-character">改用角色参考</button>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">景别 / 可见范围</span><span class="field-hint">决定哪些动作能写</span></div>
+              </div>
+              <div class="choice-grid" id="framingGrid"></div>
+              <p class="field-note" id="framingNote"></p>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">机位角度</span><span class="field-hint">轻微仰拍更有气场，但不要过度</span></div>
+              </div>
+              <div class="choice-grid" id="angleGrid"></div>
+            </div>
+
+            <div class="field-group" id="cameraMoveGroup">
+              <div class="field-head">
+                <div><span class="field-label">运镜</span><span class="field-hint">只选一个镜头运动</span></div>
+              </div>
+              <div class="choice-grid" id="cameraGrid"></div>
+              <p class="field-note" id="cameraNote"></p>
+            </div>
+
+            <div class="two-col">
+              <div class="field-group">
+                <div class="field-head"><span class="field-label">焦段</span></div>
+                <select id="lensSelect" class="select" aria-label="焦段"></select>
+              </div>
+              <div class="field-group" id="dofGroup">
+                <div class="field-head"><span class="field-label">景深</span></div>
+                <select id="dofSelect" class="select" aria-label="景深"></select>
+              </div>
+            </div>
+          </section>
+
+          <!-- 06 · MOTION -->
+          <section class="step-panel" data-step="5" hidden>
+            <div id="videoAction">
+              <div class="field-group">
+                <div class="field-head">
+                  <div><span class="field-label">导演模板</span><span class="field-hint">一键设置舞种、时长、BPM 和动作链</span></div>
+                </div>
+                <div class="choice-grid choice-grid-2" id="presetGrid"></div>
+              </div>
+
+              <div class="field-group" id="startPoseGroup">
+                <div class="field-head">
+                  <div><span class="field-label">起始姿态</span><span class="field-hint">第一步必须能从当前姿势自然接上</span></div>
+                </div>
+                <div class="choice-grid" id="startPoseGrid"></div>
+              </div>
+
+              <div class="field-note first-frame-pose-note" id="firstFramePoseNote" hidden>参考帧模式从参考图中的当前姿势开始，不需要另选起始姿态。</div>
+
+              <div class="field-group" id="movesGroup">
+                <div class="field-head">
+                  <div><span class="field-label">动作库</span><span class="field-hint" id="moveHint"></span></div>
+                  <button class="btn btn-small btn-ghost" id="recommendMovesBtn" type="button">用推荐动作</button>
+                </div>
+                <div class="choice-grid move-grid" id="moveGrid"></div>
+                <div class="moves-footer">
+                  <strong id="moveCount"></strong>
+                  <span class="field-note" id="moveLimitNote"></span>
+                </div>
+              </div>
+
+              <label class="switch-row" id="finalHoldRow">
+                <span>
+                  <strong>结尾定格 1 秒</strong>
+                  <small>让最后一个动作停在清晰的 ending pose。</small>
+                </span>
+                <span class="switch">
+                  <input type="checkbox" id="finalHold">
+                  <span class="switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
+            </div>
+
+            <div id="imageAction" hidden>
+              <div class="field-group">
+                <div class="field-head">
+                  <div><span class="field-label">静态姿势库</span><span class="field-hint">只选一个明确的姿势，让手、胯、重心和视线都能被看见</span></div>
+                </div>
+                <div class="choice-grid choice-grid-2" id="poseGrid"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 07 · RESULT -->
+          <section class="step-panel" data-step="6" hidden>
+            <div id="resultArea"></div>
+          </section>
+        </div>
+
+        <div class="panel-footer">
+          <button class="btn btn-ghost" id="prevBtn" type="button">← 上一步</button>
+          <div class="panel-footer-right">
+            <span class="footer-hint" id="footerHint"></span>
+            <button class="btn btn-primary" id="nextBtn" type="button">下一步 →</button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="sidebar" aria-label="当前配方">
+        <div class="summary-card">
+          <div class="summary-head">
+            <div>
+              <p class="eyebrow">CURRENT RECIPE</p>
+              <h3>当前配方</h3>
+            </div>
+            <span class="summary-counter" id="summaryCounter">1 / 7</span>
+          </div>
+          <div class="summary-preview" id="summaryPreview" aria-hidden="true"><span class="summary-preview-mark">HD</span></div>
+          <div class="summary-list" id="summaryList"></div>
+          <button class="btn btn-primary btn-full" id="generateBtn" type="button">生成提示词 <span aria-hidden="true">→</span></button>
+          <p class="summary-hint">选择保存在本机浏览器，不上传服务器。所有提示词都以成年女性为主体。</p>
+        </div>
+        <div class="note-card">
+          <p class="eyebrow">SCOPE / SAFETY</p>
+          <h3>只写成年角色</h3>
+          <p>热辣来自造型、眼神、律动和镜头，不写露骨、儿童化或非自愿内容。参考图请确保你有权使用。</p>
+          <p class="note-source">资料：hot-dance-prompt skill / 5 个参考库</p>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="site-footer">
+      <span>Hot Dance Prompt Studio</span>
+      <span>本地离线 · 只生成提示词，不生成图片或视频</span>
+    </footer>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/data.js"></script>
+  <script src="assets/prompt-engine.js"></script>
+  <script src="assets/app.js"></script>
+</body>
+</html>
