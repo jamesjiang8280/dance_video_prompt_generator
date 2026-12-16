@@ -1,6 +1,10 @@
-/* Hot Dance Prompt Studio - prompt engine
- * Pure data -> state normalization and prompt generation.
+/* MiniMax H3 Hot Dance Storyboard Studio - prompt engine
+ * Pure data -> state normalization and H3 prompt generation.
  * No DOM, no external calls. Works in browser and Node.
+ *
+ * Structure follows the public MiniMax H3 guidance: shot table first, then
+ * integrated_multimodal_description (timeline) + overall_soundscape +
+ * non_diegetic_music, or the six-field Ref2VA format for reference modes.
  */
 
 (function (global) {
@@ -11,14 +15,22 @@
   const NEED_LABEL = { close: '特写', waist: '半身', knee: '膝上', full: '全身' };
 
   const DEFAULT_STATE = {
-    version: 1,
+    version: 2,
     kind: 'video',
-    platformId: 'seedance',
+    platformId: 'h3',
     duration: 8,
     aspect: '9:16',
     refMode: 'none',
     refFraming: 'full',
     refPosture: 'standing',
+    visualRecognition: {
+      status: 'idle',
+      source: '',
+      mode: '',
+      error: '',
+      values: null,
+      at: 0
+    },
     includeAudio: true,
     genreId: 'girlgroup_stage',
     heat: 2,
@@ -30,21 +42,27 @@
     sceneId: 'stage',
     lightingId: 'overhead',
     colorId: 'fancam',
+    outfitCustom: '',
+    hairCustom: '',
+    makeupCustom: '',
+    sceneCustom: '',
+    lightingCustom: '',
+    colorCustom: '',
     framing: 'full',
     angleId: 'eye_level',
     cameraId: 'slow_push',
     lensId: 'auto',
-    dofId: 'auto',
-    poseId: 's_curve',
     startPoseId: 'front',
     moves: ['side_step', 'shoulder_pop', 'point_camera', 'quarter_turn'],
     finalHold: true,
     multiRefs: [
-      { role: 'person', active: true },
-      { role: 'outfit', active: true },
-      { role: 'scene', active: true },
-      { role: 'style', active: false }
-    ]
+      { id: 1, role: 'person', active: true }
+    ],
+    storyboard: {
+      templateId: 'establish_action_close',
+      shotCount: 3,
+      shots: []
+    }
   };
 
   const CAMERA_SENTENCE_EN = {
@@ -67,17 +85,15 @@
     handheld: '镜头带一点轻微的手持晃动'
   };
 
-  function clone(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
+  function clone(value) { return JSON.parse(JSON.stringify(value)); }
 
   function makeDefaultState() {
-    return clone(DEFAULT_STATE);
+    const s = clone(DEFAULT_STATE);
+    s.storyboard.shots = buildStoryboardShots(s, s.storyboard.templateId, s.storyboard.shotCount);
+    return s;
   }
 
-  function list(name) {
-    return DATA[name] || [];
-  }
+  function list(name) { return DATA[name] || []; }
 
   function find(name, id) {
     return list(name).find(function (item) { return item.id === id; });
@@ -96,6 +112,41 @@
   function getScene(id) { return find('scenes', id); }
   function getLighting(id) { return find('lightings', id); }
   function getColor(id) { return find('colors', id); }
+
+  const CUSTOM_ID = 'custom';
+  const CUSTOM_LOOK_FIELDS = {
+    outfit: { idKey: 'outfitId', textKey: 'outfitCustom', dataKey: 'outfits', fallbackId: 'stage_bodysuit' },
+    hair: { idKey: 'hairId', textKey: 'hairCustom', dataKey: 'hairstyles', fallbackId: 'long_straight' },
+    makeup: { idKey: 'makeupId', textKey: 'makeupCustom', dataKey: 'makeups', fallbackId: 'red_lip' },
+    scene: { idKey: 'sceneId', textKey: 'sceneCustom', dataKey: 'scenes', fallbackId: 'stage' },
+    lighting: { idKey: 'lightingId', textKey: 'lightingCustom', dataKey: 'lightings', fallbackId: 'overhead' },
+    color: { idKey: 'colorId', textKey: 'colorCustom', dataKey: 'colors', fallbackId: 'fancam' }
+  };
+
+  function cleanCustomText(value) {
+    return String(value == null ? '' : value).replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, 200);
+  }
+
+  // Resolve a look/stage item; when the user chose "自定义" and typed text,
+  // the text becomes both the zh and en description used in the H3 prompt.
+  function resolveLook(state, name) {
+    const field = CUSTOM_LOOK_FIELDS[name];
+    if (!field || !state) return null;
+    const text = cleanCustomText(state[field.textKey]);
+    if (state[field.idKey] === CUSTOM_ID && text) {
+      return {
+        id: CUSTOM_ID,
+        name: '自定义·' + (text.length > 16 ? text.slice(0, 16) + '…' : text),
+        nameEn: 'Custom',
+        desc: text,
+        zh: text,
+        en: text,
+        color: '#4c3a56',
+        swatch: 'linear-gradient(135deg,#5d476b,#1b1622)'
+      };
+    }
+    return find(field.dataKey, state[field.idKey]) || find(field.dataKey, field.fallbackId) || {};
+  }
   function getAngle(id) { return find('angles', id); }
   function getCamera(id) { return find('cameras', id); }
   function getLens(id) { return find('lenses', id); }
@@ -104,72 +155,95 @@
   function getStartPose(id) { return find('startPoses', id); }
   function getMove(id) { return find('moves', id); }
   function getPreset(id) { return find('presets', id); }
+  function getStoryboardTemplate(id) { return find('storyboardTemplates', id) || list('storyboardTemplates')[0]; }
+  function getTransition(id) { return find('shotTransitions', id); }
+  function getPosition(id) { return find('screenPositions', id); }
 
   function getEffectiveFraming(state) {
-    if (state.kind === 'video' && ['first_frame', 'last_frame', 'first_and_last'].indexOf(state.refMode) !== -1) {
-      return state.refFraming;
-    }
+    if (locksVisuals(state)) return state.refFraming;
     return state.framing;
   }
 
-  function isFirstFrame(state) {
-    return state.kind === 'video' && state.refMode === 'first_frame';
-  }
-
-  function isLastFrame(state) {
-    return state.kind === 'video' && state.refMode === 'last_frame';
-  }
-
-  function isFirstAndLast(state) {
-    return state.kind === 'video' && state.refMode === 'first_and_last';
-  }
-
-  function isMultiRef(state) {
-    return state.kind === 'video' && state.refMode === 'multi_ref';
-  }
-
+  function isFirstFrame(state) { return state.refMode === 'first_frame'; }
+  function isLastFrame(state) { return state.refMode === 'last_frame'; }
+  function isFirstAndLast(state) { return state.refMode === 'first_and_last'; }
+  function isMultiRef(state) { return state.refMode === 'multi_ref'; }
   function locksVisuals(state) {
-    return state.kind === 'video' &&
-      ['first_frame', 'last_frame', 'first_and_last'].indexOf(state.refMode) !== -1;
+    return ['first_frame', 'last_frame', 'first_and_last'].indexOf(state.refMode) !== -1;
   }
-
   function usesRefPosture(state) {
-    return state.kind === 'video' &&
-      ['first_frame', 'first_and_last'].indexOf(state.refMode) !== -1;
+    return ['first_frame', 'first_and_last'].indexOf(state.refMode) !== -1;
   }
+  function usesStartPose(state) { return !usesRefPosture(state); }
+  function isCharacterRef(state) { return state.refMode === 'character'; }
 
-  function usesStartPose(state) {
-    if (state.kind !== 'video') return false;
-    return ['first_frame', 'first_and_last'].indexOf(state.refMode) === -1;
-  }
+  const MAX_MULTI_REF_IMAGES = 9;
 
-  function isCharacterRef(state) {
-    return (state.kind === 'video' && state.refMode === 'character') ||
-      (state.kind === 'image' && state.refMode === 'reference');
+  function normalizeMultiRefs(state) {
+    const roles = list('multiRefRoles');
+    const roleIds = roles.map(function (role) { return role.id; });
+    const fallbackRole = roleIds[0] || 'person';
+    const saved = Array.isArray(state.multiRefs) ? state.multiRefs : [];
+    const usedIds = {};
+    let maxId = 0;
+    const entries = saved.slice(0, MAX_MULTI_REF_IMAGES).map(function (item, index) {
+      const source = item && typeof item === 'object' ? item : {};
+      const role = roleIds.indexOf(source.role) !== -1 ? source.role : (roleIds[index] || fallbackRole);
+      let id = Number.isInteger(source.id) && source.id > 0 ? source.id : 0;
+      if (!id || usedIds[id]) {
+        id = 1;
+        while (usedIds[id]) id += 1;
+      }
+      usedIds[id] = true;
+      if (id > maxId) maxId = id;
+      return { id: id, role: role, active: true };
+    });
+    if (!entries.length) return [{ id: 1, role: fallbackRole, active: true }];
+    return entries;
   }
 
   function getMultiRefSlots(state) {
     const roles = list('multiRefRoles');
-    const saved = Array.isArray(state.multiRefs) ? state.multiRefs : [];
-    const slots = roles.map(function (role, index) {
-      const entry = saved.find(function (item) { return item.role === role.id; }) ||
-        saved[index] || {};
+    const entries = normalizeMultiRefs(state);
+    return entries.map(function (entry, index) {
+      const roleInfo = find('multiRefRoles', entry.role) || roles[0] || { id: entry.role, name: entry.role, desc: '' };
       return {
         index: index,
-        role: role.id,
-        roleInfo: role,
-        active: entry.active !== false
+        id: entry.id,
+        role: entry.role,
+        roleInfo: roleInfo,
+        active: true,
+        pictureIndex: index + 1
       };
     });
-    if (!slots.some(function (slot) { return slot.active; })) {
-      if (slots[0]) slots[0].active = true;
-    }
-    let pictureIndex = 0;
-    return slots.map(function (slot) {
-      if (!slot.active) return slot;
-      pictureIndex += 1;
-      return Object.assign({}, slot, { pictureIndex: pictureIndex });
+  }
+
+  function addMultiRefImage(state) {
+    const entries = normalizeMultiRefs(state);
+    if (entries.length >= MAX_MULTI_REF_IMAGES) return null;
+    const maxId = entries.reduce(function (max, entry) { return Math.max(max, entry.id); }, 0);
+    const entry = { id: maxId + 1, role: 'person', active: true };
+    state.multiRefs = entries.concat([entry]);
+    return entry;
+  }
+
+  function removeMultiRefImage(state, id) {
+    const entries = normalizeMultiRefs(state);
+    if (entries.length <= 1) return false;
+    state.multiRefs = entries.filter(function (entry) { return entry.id !== id; });
+    return true;
+  }
+
+  function setMultiRefImageRole(state, id, role) {
+    const roleIds = list('multiRefRoles').map(function (roleInfo) { return roleInfo.id; });
+    if (roleIds.indexOf(role) === -1) return false;
+    let changed = false;
+    state.multiRefs = normalizeMultiRefs(state).map(function (entry) {
+      if (entry.id !== id) return entry;
+      changed = true;
+      return Object.assign({}, entry, { role: role });
     });
+    return changed;
   }
 
   function getMultiRefPlan(state) {
@@ -178,7 +252,6 @@
         role: slot.role,
         roleInfo: slot.roleInfo,
         pictureIndex: slot.pictureIndex,
-        subjectIndex: slot.pictureIndex,
         pictureLabel: '<Picture ' + slot.pictureIndex + '>',
         subjectLabel: '<Subject ' + slot.pictureIndex + '>'
       };
@@ -196,6 +269,14 @@
     return 5;
   }
 
+  function maxShots(duration) {
+    const d = Number(duration) || 8;
+    if (d <= 5) return 3;
+    if (d <= 8) return 4;
+    if (d <= 10) return 5;
+    return 6;
+  }
+
   function nearestNumber(values, target) {
     if (!values || !values.length) return target;
     const n = Number(target);
@@ -211,13 +292,9 @@
     if (!canSee(move.need, framing)) {
       return { ok: false, reason: '需要' + (NEED_LABEL[move.need] || move.need) + '景别' };
     }
-    if (move.chair && state.genreId !== 'chair') {
-      return { ok: false, reason: '需选择椅子舞' };
-    }
+    if (move.chair && state.genreId !== 'chair') return { ok: false, reason: '需选择椅子舞' };
     if (usesRefPosture(state)) {
-      if (move.chair && state.refPosture !== 'seated') {
-        return { ok: false, reason: '首帧需为坐姿' };
-      }
+      if (move.chair && state.refPosture !== 'seated') return { ok: false, reason: '首帧需为坐姿' };
       if (move.posture === 'standing' && state.refPosture === 'seated') {
         return { ok: false, reason: '首帧是坐姿，不能做站姿动作' };
       }
@@ -230,37 +307,15 @@
     if (!canSee(pose.need, getEffectiveFraming(state))) {
       return { ok: false, reason: '需要' + (NEED_LABEL[pose.need] || pose.need) + '景别' };
     }
-    if (pose.chair && state.genreId !== 'chair') {
-      return { ok: false, reason: '需选择椅子舞' };
-    }
-    return { ok: true, reason: '' };
-  }
-
-  function getPoseStatus(pose, state) {
-    if (!pose) return { ok: false, reason: '不存在的姿势' };
-    if (!canSee(pose.need, state.framing)) {
-      return { ok: false, reason: '需要' + (NEED_LABEL[pose.need] || pose.need) + '景别' };
-    }
+    if (pose.chair && state.genreId !== 'chair') return { ok: false, reason: '需选择椅子舞' };
     return { ok: true, reason: '' };
   }
 
   function getCameraStatus(camera, state) {
     if (!camera) return { ok: false, reason: '不存在的运镜' };
-    if (state.kind !== 'video') return { ok: true, reason: '' };
     const framing = getEffectiveFraming(state);
-    if (!camera.allowed.includes(framing)) {
-      return { ok: false, reason: '当前景别不适合这个运镜' };
-    }
+    if (camera.allowed.indexOf(framing) === -1) return { ok: false, reason: '当前景别不适合这个运镜' };
     return { ok: true, reason: '' };
-  }
-
-  function getMoveCandidates(state) {
-    return list('moves').map(function (move) {
-      return {
-        move: move,
-        status: getMoveStatus(move, state)
-      };
-    });
   }
 
   function getEffectiveMoves(state) {
@@ -268,33 +323,24 @@
     let ids = (state.moves || []).filter(function (id) {
       const move = getMove(id);
       return move && getMoveStatus(move, state).ok;
-    });
-    ids = ids.slice(0, max);
+    }).slice(0, max);
     if (!ids.length) {
       const genre = getGenre(state.genreId) || list('genres')[0];
       ids = (genre.moves || []).filter(function (id) {
         const move = getMove(id);
         return move && getMoveStatus(move, state).ok;
       }).slice(0, max);
-      if (!ids.length) {
-        ids = list('moves').filter(function (move) {
-          return getMoveStatus(move, state).ok;
-        }).slice(0, max).map(function (move) { return move.id; });
-      }
+    }
+    if (!ids.length) {
+      ids = list('moves').filter(function (move) {
+        return getMoveStatus(move, state).ok;
+      }).slice(0, max).map(function (move) { return move.id; });
     }
     return ids.map(function (id) { return getMove(id); }).filter(Boolean);
   }
 
   function getCompatibleStartPoses(state) {
-    return list('startPoses').filter(function (pose) {
-      return getStartPoseStatus(pose, state).ok;
-    });
-  }
-
-  function getCompatiblePoses(state) {
-    return list('poses').filter(function (pose) {
-      return getPoseStatus(pose, state).ok;
-    });
+    return list('startPoses').filter(function (pose) { return getStartPoseStatus(pose, state).ok; });
   }
 
   function resolveExpression(state) {
@@ -311,9 +357,7 @@
       const move = getMove(id);
       if (move && FRAME_RANK[move.need] > FRAME_RANK[need]) need = move.need;
     });
-    const entry = list('framings').find(function (framing) {
-      return framing.rank === FRAME_RANK[need];
-    });
+    const entry = list('framings').find(function (framing) { return framing.rank === FRAME_RANK[need]; });
     return entry ? entry.id : 'full';
   }
 
@@ -324,88 +368,194 @@
       return { ok: false, reason: '首帧需为坐姿' };
     }
     for (const id of preset.moves) {
-      const move = getMove(id);
-      if (!move) return { ok: false, reason: '动作缺失' };
-      const status = getMoveStatus(move, test);
+      const status = getMoveStatus(getMove(id), test);
       if (!status.ok) return status;
     }
     return { ok: true, reason: '' };
   }
 
+  /* ---------------------- storyboard model ------------------------ */
+
+  function buildStoryboardShots(state, templateId, count) {
+    const template = getStoryboardTemplate(templateId);
+    const moves = (state && state.moves) || [];
+    const n = template.single ? 1 : Math.max(2, Math.min(6, Number(count) || template.shots.length));
+    const used = [];
+    function visibleMoves(framing) {
+      return moves.filter(function (id) {
+        const move = getMove(id);
+        return move && canSee(move.need, framing);
+      });
+    }
+    function pickMove(framing) {
+      const visible = visibleMoves(framing);
+      const chosen = visible.find(function (id) { return used.indexOf(id) === -1; }) || visible[0] || '';
+      if (chosen && used.indexOf(chosen) === -1) used.push(chosen);
+      return chosen;
+    }
+    const shots = Array.from({ length: n }, function (_, index) {
+      const base = template.shots[index % template.shots.length] || template.shots[0];
+      return {
+        role: base.role,
+        framing: base.framing,
+        cameraId: base.cameraId,
+        position: base.position,
+        transition: index === 0 ? 'cut' : (base.transition || 'cut'),
+        moveId: pickMove(base.framing),
+        focus: base.focus || '',
+        handoff: base.handoff || ''
+      };
+    });
+    /* 剩余动作并入第一个可见的镜头，避免把半身动作塞进特写。 */
+    moves.filter(function (id) { return used.indexOf(id) === -1; }).forEach(function (id) {
+      const need = (getMove(id) || {}).need;
+      const candidates = shots.filter(function (shot) { return canSee(need, shot.framing); });
+      const target = candidates.find(function (shot) { return !shot.extraMoveIds || !shot.extraMoveIds.length; }) || candidates[0];
+      if (!target) return;
+      target.extraMoveIds = (target.extraMoveIds || []).concat(id);
+      used.push(id);
+    });
+    return shots;
+  }
+
+  function normalizeStoryboard(state) {
+    const input = state.storyboard || {};
+    const template = getStoryboardTemplate(input.templateId);
+    const templateId = template.id;
+    let count = template.single ? 1 : Math.max(2, Math.min(maxShots(state.duration), Number(input.shotCount) || template.shots.length));
+    let saved = Array.isArray(input.shots) ? input.shots : [];
+    if (!saved.length || saved.length !== count) saved = buildStoryboardShots(state, templateId, count);
+    state.storyboard = {
+      templateId: templateId,
+      shotCount: count,
+      shots: saved.slice(0, count).map(function (raw, index) {
+        const base = template.shots[index % template.shots.length] || template.shots[0];
+        const framing = getFraming(raw.framing) ? raw.framing : base.framing;
+        let camera = getCamera(raw.cameraId);
+        if (!camera || camera.allowed.indexOf(framing) === -1) camera = getCamera(base.cameraId);
+        if (!camera || camera.allowed.indexOf(framing) === -1) camera = getCamera('static');
+        const moveId = getMove(raw.moveId) ? raw.moveId : '';
+        const extra = Array.isArray(raw.extraMoveIds)
+          ? raw.extraMoveIds.filter(function (id) { return Boolean(getMove(id)); })
+          : [];
+        return {
+          role: base.role,
+          framing: framing,
+          cameraId: camera ? camera.id : 'static',
+          position: getPosition(raw.position) ? raw.position : (base.position || 'center'),
+          transition: index === 0 ? 'cut' : (getTransition(raw.transition) ? raw.transition : 'cut'),
+          moveId: moveId,
+          extraMoveIds: extra,
+          focus: typeof raw.focus === 'string' ? raw.focus.slice(0, 160) : '',
+          handoff: typeof raw.handoff === 'string' ? raw.handoff.slice(0, 160) : ''
+        };
+      })
+    };
+    return state;
+  }
+
+  function timecode(seconds) {
+    const ms = Math.max(0, Math.round(Number(seconds) * 1000));
+    const mm = String(Math.floor(ms / 60000)).padStart(2, '0');
+    const ss = String(Math.floor((ms % 60000) / 1000)).padStart(2, '0');
+    const rest = String(ms % 1000).padStart(3, '0');
+    return mm + ':' + ss + '.' + rest;
+  }
+
+  function sec(value) { return (Math.round(value * 10) / 10).toFixed(1); }
+
+  function rangeLabel(start, end) { return sec(start) + '–' + sec(end) + 's'; }
+
+  function getStoryboardPlan(state) {
+    const s = normalizeState(state);
+    const duration = Number(s.duration);
+    const shots = s.storyboard.shots;
+    const count = shots.length;
+    const slice = duration / count;
+    return shots.map(function (shot, index) {
+      const start = index * slice;
+      const end = index === count - 1 ? duration : (index + 1) * slice;
+      const move = getMove(shot.moveId);
+      const extraMoves = (shot.extraMoveIds || []).map(function (id) { return getMove(id); }).filter(Boolean);
+      const warnings = [];
+      if (slice < 2.5 && count > 1) warnings.push('单镜约 ' + sec(slice) + ' 秒，切镜偏快；建议减少镜头数。');
+      if (index > 0 && shots[index - 1].framing === shot.framing && shot.transition === 'cut') {
+        warnings.push('相邻镜头景别相同且硬切；考虑改用运镜或换一个景别。');
+      }
+      if (move) {
+        const testState = Object.assign({}, s, { refMode: 'none', framing: shot.framing });
+        const status = getMoveStatus(move, testState);
+        if (!status.ok) warnings.push('动作与景别冲突：' + status.reason);
+      }
+      const warning = warnings.join(' ');
+      return {
+        index: index,
+        number: index + 1,
+        shot: shot,
+        role: shot.role,
+        start: start,
+        end: end,
+        range: rangeLabel(start, end),
+        timeCode: timecode(start),
+        framing: getFraming(shot.framing),
+        camera: getCamera(shot.cameraId),
+        position: getPosition(shot.position),
+        transition: getTransition(shot.transition),
+        move: move,
+        extraMoves: extraMoves,
+        final: index === count - 1,
+        warning: warning
+      };
+    });
+  }
+
+  /* ---------------------- state normalization --------------------- */
+
   function normalizeState(input) {
     const s = Object.assign({}, DEFAULT_STATE, clone(input || {}));
-    s.kind = s.kind === 'image' ? 'image' : 'video';
-    s.version = 1;
-
-    const platformList = list('platforms').filter(function (p) { return p.kind === s.kind; });
-    const platform = platformList.find(function (p) { return p.id === s.platformId; }) || platformList[0];
+    const platform = getPlatform('h3');
+    s.version = 2;
+    s.kind = 'video';
     s.platformId = platform.id;
 
-    /* validate general ids */
     if (!getGenre(s.genreId)) s.genreId = 'girlgroup_stage';
     s.heat = Number(s.heat);
     if (!getHeat(s.heat)) s.heat = 2;
     if (!find('expressions', s.expressionId)) s.expressionId = 'auto';
-    if (!getOutfit(s.outfitId)) s.outfitId = 'stage_bodysuit';
-    if (!getHair(s.hairId)) s.hairId = 'long_straight';
-    if (!getMakeup(s.makeupId)) s.makeupId = 'red_lip';
-    if (!getScene(s.sceneId)) s.sceneId = 'stage';
-    if (!getLighting(s.lightingId)) s.lightingId = 'overhead';
-    if (!getColor(s.colorId)) s.colorId = 'fancam';
+    Object.keys(CUSTOM_LOOK_FIELDS).forEach(function (name) {
+      const field = CUSTOM_LOOK_FIELDS[name];
+      s[field.textKey] = cleanCustomText(s[field.textKey]);
+      if (s[field.idKey] !== CUSTOM_ID && !find(field.dataKey, s[field.idKey])) {
+        s[field.idKey] = field.fallbackId;
+      }
+    });
     if (!getAngle(s.angleId)) s.angleId = 'eye_level';
-    if (!getCamera(s.cameraId)) s.cameraId = 'slow_push';
     if (!getLens(s.lensId)) s.lensId = 'auto';
-    if (!getDof(s.dofId)) s.dofId = 'auto';
-    if (!getPose(s.poseId)) s.poseId = 's_curve';
-    if (!getStartPose(s.startPoseId)) s.startPoseId = 'front';
+    if (!getFraming(s.refFraming)) s.refFraming = 'full';
+    if (!getRefPosture(s.refPosture)) s.refPosture = 'standing';
+    if (!getFraming(s.framing)) s.framing = 'full';
     s.finalHold = Boolean(s.finalHold);
     s.includeAudio = Boolean(s.includeAudio);
-
-    const roles = list('multiRefRoles');
-    const savedRefs = Array.isArray(s.multiRefs) ? s.multiRefs : [];
-    s.multiRefs = roles.map(function (role, index) {
-      const entry = savedRefs.find(function (item) { return item && item.role === role.id; }) ||
-        savedRefs[index] || {};
-      return { role: role.id, active: entry.active !== false };
-    });
-    if (!s.multiRefs.some(function (entry) { return entry.active; }) && s.multiRefs[0]) {
-      s.multiRefs[0].active = true;
-    }
 
     const genre = getGenre(s.genreId);
     s.bpm = Number(s.bpm);
     if (!Number.isFinite(s.bpm)) s.bpm = genre.bpm;
     s.bpm = Math.max(60, Math.min(150, s.bpm));
 
-    if (s.kind === 'video') {
-      s.duration = nearestNumber(platform.durations, s.duration || 8);
-      if (!platform.aspects.includes(s.aspect)) s.aspect = '9:16';
-      if (!platform.refModes.includes(s.refMode)) s.refMode = 'none';
-      if (!getFraming(s.refFraming)) s.refFraming = 'full';
-      if (!getRefPosture(s.refPosture)) s.refPosture = 'standing';
-      if (!getFraming(s.framing)) s.framing = 'full';
-      if (locksVisuals(s)) s.framing = s.refFraming;
-    } else {
-      if (!platform.aspects.includes(s.aspect)) s.aspect = '3:4';
-      if (!platform.refModes.includes(s.refMode)) s.refMode = 'none';
-      if (!getFraming(s.framing)) s.framing = 'full';
-    }
+    s.duration = nearestNumber(platform.durations, s.duration || 8);
+    if (platform.aspects.indexOf(s.aspect) === -1) s.aspect = '9:16';
+    if (platform.refModes.indexOf(s.refMode) === -1) s.refMode = 'none';
+    if (locksVisuals(s)) s.framing = s.refFraming;
 
-    /* camera movement must fit visible range for video */
     const camera = getCamera(s.cameraId);
-    if (s.kind === 'video' && !getCameraStatus(camera, s).ok) {
-      const framing = getEffectiveFraming(s);
-      const staticCamera = getCamera('static');
-      if (staticCamera && staticCamera.allowed.includes(framing)) {
-        s.cameraId = 'static';
-      } else {
-        const fallback = list('cameras').find(function (c) { return c.allowed.includes(framing); });
-        s.cameraId = fallback ? fallback.id : 'static';
-      }
+    if (!getCameraStatus(camera, s).ok) {
+      const fallback = getCamera('static');
+      s.cameraId = fallback && fallback.allowed.indexOf(getEffectiveFraming(s)) !== -1
+        ? fallback.id
+        : (list('cameras').find(function (item) { return item.allowed.indexOf(getEffectiveFraming(s)) !== -1; }) || {}).id || 'static';
     }
 
-    /* video start pose */
-    if (s.kind === 'video' && usesStartPose(s)) {
+    if (usesStartPose(s)) {
       let start = getStartPose(s.startPoseId);
       if (!start || !getStartPoseStatus(start, s).ok) {
         const candidates = getCompatibleStartPoses(s);
@@ -414,36 +564,72 @@
       }
     }
 
-    /* image pose */
-    if (s.kind === 'image') {
-      let pose = getPose(s.poseId);
-      if (!pose || !getPoseStatus(pose, s).ok) {
-        const candidates = getCompatiblePoses(s);
-        pose = candidates[0] || null;
-        s.poseId = pose ? pose.id : 's_curve';
-      }
-    }
-
-    /* action chain: keep visible, cap count, fill a useful fallback */
     const max = maxMoves(s.duration);
     let ids = Array.isArray(s.moves) ? s.moves.slice() : [];
     ids = ids.filter(function (id) {
       const move = getMove(id);
       return move && getMoveStatus(move, s).ok;
-    });
-    ids = ids.slice(0, max);
+    }).slice(0, max);
     if (!ids.length) {
-      const recommended = (genre.moves || []).filter(function (id) {
+      ids = (genre.moves || []).filter(function (id) {
         const move = getMove(id);
         return move && getMoveStatus(move, s).ok;
       }).slice(0, max);
-      ids = recommended.length ? recommended : list('moves').filter(function (move) {
+    }
+    if (!ids.length) {
+      ids = list('moves').filter(function (move) {
         return getMoveStatus(move, s).ok;
       }).slice(0, max).map(function (move) { return move.id; });
     }
     s.moves = ids;
 
-    return s;
+    s.multiRefs = normalizeMultiRefs(s);
+
+    return normalizeStoryboard(s);
+  }
+
+  function applyVisualRecognition(state, result) {
+    const values = result && result.values ? result.values : {};
+    const framingIds = list('framings').map(function (item) { return item.id; });
+    const postureIds = list('refPostures').map(function (item) { return item.id; });
+    const poseIds = list('startPoses').map(function (item) { return item.id; });
+    const pick = function (value, allowed, fallback) { return allowed.indexOf(value) !== -1 ? value : fallback; };
+
+    state.refFraming = pick(values.refFraming, framingIds, state.refFraming);
+    state.refPosture = pick(values.refPosture, postureIds, state.refPosture);
+    state.framing = pick(values.framing, framingIds, state.framing);
+    state.startPoseId = pick(values.startPoseId, poseIds, state.startPoseId);
+    if (locksVisuals(state)) state.framing = state.refFraming;
+
+    const shotFramings = Array.isArray(values.shotFramings) ? values.shotFramings : [];
+    const shots = Array.isArray(state.storyboard.shots) ? state.storyboard.shots : [];
+    shots.forEach(function (shot, index) {
+      if (index < shotFramings.length) {
+        const framing = pick(shotFramings[index], framingIds, shot.framing);
+        shot.framing = framing;
+        const camera = getCamera(shot.cameraId);
+        if (!camera || camera.allowed.indexOf(framing) === -1) shot.cameraId = 'static';
+      }
+    });
+
+    // Recognized styling / stage descriptions become the "自定义" selection.
+    Object.keys(CUSTOM_LOOK_FIELDS).forEach(function (name) {
+      const field = CUSTOM_LOOK_FIELDS[name];
+      const text = cleanCustomText(values[name]);
+      if (!text) return;
+      state[field.idKey] = CUSTOM_ID;
+      state[field.textKey] = text;
+    });
+
+    state.visualRecognition = {
+      status: result && result.source ? 'ok' : 'idle',
+      source: (result && result.source) || '',
+      mode: (result && result.mode) || '',
+      error: '',
+      values: values,
+      at: Date.now()
+    };
+    return state;
   }
 
   function applyPreset(input, preset) {
@@ -451,725 +637,48 @@
     if (!preset) return s;
     s.genreId = preset.genreId;
     s.bpm = preset.bpm;
-    if (s.kind === 'video') {
-      const platform = getPlatform(s.platformId);
-      if (platform.durations.length) s.duration = nearestNumber(platform.durations, preset.duration);
-      if (preset.genreId === 'chair' && usesStartPose(s)) s.startPoseId = 'chair';
-      if (preset.genreId !== 'chair' && s.startPoseId === 'chair') s.startPoseId = 'front';
-    } else if (preset.genreId === 'chair') {
-      s.poseId = 'chair';
-      s.framing = 'full';
-    }
+    s.duration = nearestNumber(getPlatform('h3').durations, preset.duration);
+    if (preset.genreId === 'chair' && usesStartPose(s)) s.startPoseId = 'chair';
+    if (preset.genreId !== 'chair' && s.startPoseId === 'chair') s.startPoseId = 'front';
     s.moves = preset.moves.slice();
     return normalizeState(s);
   }
 
   function getSummary(state) {
     const s = normalizeState(state);
-    const platform = getPlatform(s.platformId);
     const genre = getGenre(s.genreId);
     const heat = getHeat(s.heat);
-    const frameAnchored = locksVisuals(s);
-    const moves = getEffectiveMoves(s);
-    const framing = getFraming(getEffectiveFraming(s));
-    const camera = getCamera(s.cameraId);
     const refMode = getRefMode(s.refMode);
-    const pose = getPose(s.poseId);
-    const startPose = getStartPose(s.startPoseId);
-    const outfit = getOutfit(s.outfitId);
-    const hair = getHair(s.hairId);
-    const scene = getScene(s.sceneId);
-    const lighting = getLighting(s.lightingId);
+    const camera = getCamera(s.cameraId);
+    const framing = getFraming(getEffectiveFraming(s));
+    const moves = getEffectiveMoves(s);
     let refLabel = refMode ? refMode.name : '无参考图';
     if (usesRefPosture(s)) refLabel += ' · ' + getRefPosture(s.refPosture).name;
     if (isMultiRef(s)) {
-      const roleNames = getMultiRefPlan(s).map(function (item) { return item.roleInfo.name; });
-      refLabel += ' · ' + roleNames.join(' / ');
+      refLabel += ' · ' + getMultiRefPlan(s).map(function (item) { return item.roleInfo.name; }).join(' / ');
     }
-
+    const template = getStoryboardTemplate(s.storyboard.templateId);
     const rows = [
-      { label: '输出', value: getKind(s.kind).name + ' · ' + platform.name },
-      { label: '画幅', value: s.kind === 'video' ? s.aspect + ' · ' + s.duration + ' 秒' : s.aspect },
+      { label: '模型', value: 'MiniMax H3 · 视频' },
+      { label: '画幅', value: s.aspect + ' · ' + s.duration + ' 秒' },
+      { label: '分镜', value: s.storyboard.shotCount + ' 镜 · ' + template.name },
       { label: '风格', value: genre.name + ' · 辣度 ' + heat.id + ' ' + heat.name },
       { label: '参考', value: refLabel }
     ];
-
-    if (frameAnchored) {
-      rows.push({ label: '造型', value: '继承参考图' });
-      rows.push({ label: '场景', value: '继承参考图' });
-      rows.push({ label: '镜头', value: '继承构图 / ' + camera.name });
-      if (s.kind === 'video') rows.push({ label: '动作', value: moves.length + ' 个动作' });
+    if (locksVisuals(s)) {
+      rows.push({ label: '造型 / 场景', value: '继承参考图' });
     } else {
-      rows.push({ label: '造型', value: outfit.name + ' / ' + hair.name });
-      rows.push({ label: '场景', value: scene.name + ' / ' + lighting.name });
-      rows.push({ label: '镜头', value: framing.name + ' / ' + camera.name });
-      if (s.kind === 'video') {
-        rows.push({ label: '动作', value: moves.length + ' 个动作' });
-      } else {
-        rows.push({ label: '姿势', value: pose.name });
-      }
+      rows.push({ label: '造型', value: resolveLook(s, 'outfit').name + ' / ' + resolveLook(s, 'hair').name });
+      rows.push({ label: '场景', value: resolveLook(s, 'scene').name + ' / ' + resolveLook(s, 'lighting').name });
     }
-
-    if (s.kind === 'video') rows.push({ label: '节奏', value: s.bpm + ' BPM' });
-
+    rows.push({ label: '主镜头', value: framing.name + ' / ' + camera.name });
+    rows.push({ label: '动作', value: moves.length + ' 个 · ' + s.bpm + ' BPM' });
     return rows;
   }
 
-  function timelineSegments(duration, moves, finalHold) {
-    const segments = [];
-    if (!moves.length) {
-      return finalHold ? [{ type: 'hold', start: 0, end: duration }] : [];
-    }
-    const hold = finalHold && duration > 1 ? 1 : 0;
-    const moveTime = Math.max(0.2, duration - hold);
-    const slice = moveTime / moves.length;
-    moves.forEach(function (move, index) {
-      segments.push({
-        type: 'move',
-        move: move,
-        start: index * slice,
-        end: (index + 1) * slice
-      });
-    });
-    if (hold) segments.push({ type: 'hold', start: moveTime, end: duration });
-    return segments;
-  }
+  /* ---------------------- prompt builders ------------------------- */
 
-  function sec(value) {
-    return (Math.round(value * 10) / 10).toFixed(1);
-  }
-
-  function rangeLabel(start, end, lang) {
-    return sec(start) + '–' + sec(end) + (lang === 'zh' ? ' 秒' : 's');
-  }
-
-  function timelineLines(segments, lang, finalRef) {
-    return segments.map(function (segment) {
-      const range = rangeLabel(segment.start, segment.end, lang);
-      if (segment.type === 'move') {
-        return lang === 'zh'
-          ? range + '：' + segment.move.phraseZh + '。'
-          : range + ': ' + segment.move.phraseEn + '.';
-      }
-      if (finalRef) {
-        return lang === 'zh'
-          ? range + '：她落到' + finalRef.zh + '的最终姿势与构图。'
-          : range + ': she settles into the final pose and framing established by ' + finalRef.en + '.';
-      }
-      return lang === 'zh'
-        ? range + '：她保持最终姿势，看向镜头。'
-        : range + ': she holds the final pose and keeps eye contact.';
-    });
-  }
-
-  function timelineH3(segments, finalRef) {
-    return segments.map(function (segment) {
-      const range = sec(segment.start) + '–' + sec(segment.end) + ' seconds';
-      if (segment.type === 'move') {
-        return 'At ' + range + ', ' + segment.move.phraseEn + '.';
-      }
-      if (finalRef) {
-        return 'At ' + range + ', she settles into the final pose and framing established by ' + finalRef.en + '.';
-      }
-      return 'At ' + range + ', she holds the final pose and keeps eye contact.';
-    }).join(' ');
-  }
-
-  function capitalizeFirst(text) {
-    return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
-  }
-
-  function appendNegative(text, lang, platform, negative) {
-    if (platform.negativeMode !== 'append') return text;
-    if (lang === 'zh') return text + '\n\n排除：' + negative.zh + '。';
-    return text + '\n\nAvoid ' + negative.en + '.';
-  }
-
-  function negativeSet(state, platform) {
-    if (state.kind === 'video') {
-      const full = {
-        zh: '模糊，低清，噪点，水印，文字，logo，扭曲，变形，五官崩坏，动作僵硬，画面抖动，比例失调，多手多脚，脚部滑步，换脸，换装，背景闪烁，多余人物，儿童化，未成年感，校服',
-        en: 'lowres, blurry, watermark, text, logo, distorted faces, bad hands, extra fingers, extra limbs, face morphing, identity drift, foot sliding, floating feet, cropping, jitter, flickering background, extra people, outfit change, childlike, underage, school uniform'
-      };
-      return {
-        full: full,
-        short: {
-          zh: '多手多脚，手部扭曲，五官变形，脚部滑步，文字，水印',
-          en: 'extra limbs, bad hands, face morphing, foot sliding, text, logos'
-        }
-      };
-    }
-    const full = {
-      zh: '低清，模糊，水印，文字，logo，多手多脚，手指扭曲，五官变形，比例失调，儿童化，未成年感，校服，塑料皮肤，多余人物',
-      en: 'lowres, blurry, bad anatomy, bad hands, extra fingers, fused fingers, missing fingers, extra limbs, deformed feet, duplicate body, extra people, childlike, underage, school uniform, distorted face, watermark, text, logo, plastic skin'
-    };
-    return {
-      full: full,
-      short: {
-        zh: '多手多脚，手指扭曲，五官变形，文字，水印',
-        en: 'extra limbs, bad hands, child, text, watermark'
-      }
-    };
-  }
-
-  function buildVideoZh(s, ctx) {
-    const lines = [];
-    const roleMap = {};
-    (ctx.multiRefPlan || []).forEach(function (entry) { roleMap[entry.role] = entry; });
-
-    lines.push('真人实拍风格，' + s.aspect + ' 画幅，' + s.duration + ' 秒。');
-
-    if (ctx.firstFrame) {
-      lines.push('以参考图为首帧，参考图中的人物为成年女性；保留她的脸、发型、服装、身材比例、背景、光线和构图。');
-      lines.push('从她当前的' + (s.refPosture === 'seated' ? '坐姿' : '姿势') + '开始。');
-      lines.push('舞种：' + ctx.genre.name + '。');
-      lines.push('整体气质：' + ctx.heat.toneZh + '。');
-    } else if (ctx.lastFrame) {
-      lines.push('视频结尾必须对齐参考图；参考图中的人物为成年女性。保留她的脸、发型、服装、身材比例、背景、光线和构图。');
-      lines.push('视频从一个合理的前序状态开始：' + ctx.startPose.phraseZh + '。');
-      lines.push('舞种：' + ctx.genre.name + '。');
-      lines.push('整体气质：' + ctx.heat.toneZh + '。');
-    } else if (ctx.firstAndLast) {
-      lines.push('第一张参考图作为视频开头，第二张参考图作为结尾；两张图中的人物为成年女性。');
-      lines.push('视频从第一张图的姿势与构图开始，经过下面的动作链，最终落到第二张图的姿势与构图。');
-      lines.push('舞种：' + ctx.genre.name + '。');
-      lines.push('整体气质：' + ctx.heat.toneZh + '。');
-    } else if (ctx.multiRef) {
-      lines.push('多参考图模式：');
-      (ctx.multiRefPlan || []).forEach(function (entry) {
-        if (entry.role === 'person') {
-          lines.push('- 人物参考 ' + entry.pictureLabel + '：保留成年女性的五官与身材比例；发型和妆容按下面的造型选择。');
-        } else if (entry.role === 'outfit') {
-          lines.push('- 服装参考 ' + entry.pictureLabel + '：保留服装的剪裁、颜色、材质与细节。');
-        } else if (entry.role === 'scene') {
-          lines.push('- 场景参考 ' + entry.pictureLabel + '：保留环境的布局、材质与氛围。');
-        } else if (entry.role === 'style') {
-          lines.push('- 风格参考 ' + entry.pictureLabel + '：只作为整体视觉风格的弱参考。');
-        }
-      });
-      lines.push('一位成年女性，' + ctx.hair.zh + '；妆容：' + ctx.makeup.zh + '。');
-      lines.push('服装：' + (roleMap.outfit ? '按服装参考图' : ctx.outfit.zh) + '。');
-      lines.push('神情：' + ctx.expression.zh + '。');
-      lines.push('场景：' + (roleMap.scene ? '按场景参考图' : ctx.scene.zh) + '。');
-      lines.push('灯光：' + ctx.lighting.zh + '。');
-      lines.push('色调：' + ctx.color.zh + '。');
-      lines.push('起始姿态：' + ctx.startPose.phraseZh + '。');
-      lines.push('整体气质：' + ctx.heat.toneZh + '。');
-      lines.push('舞种：' + ctx.genre.name + '。');
-    } else {
-      if (ctx.characterRef) {
-        lines.push('仅将上传的参考图作为角色参考，保留她的五官与身材比例。');
-      }
-      lines.push('一位成年女性，' + ctx.hair.zh + '。');
-      lines.push('妆容：' + ctx.makeup.zh + '。');
-      lines.push('服装：' + ctx.outfit.zh + '。');
-      lines.push('神情：' + ctx.expression.zh + '。');
-      lines.push('场景：' + ctx.scene.zh + '。');
-      lines.push('灯光：' + ctx.lighting.zh + '。');
-      lines.push('色调：' + ctx.color.zh + '。');
-      lines.push('起始姿态：' + ctx.startPose.phraseZh + '。');
-      lines.push('整体气质：' + ctx.heat.toneZh + '。');
-      lines.push('舞种：' + ctx.genre.name + '。');
-    }
-
-    lines.push('动作时间线：');
-    lines.push.apply(lines, timelineLines(ctx.segments, 'zh', ctx.finalRef));
-
-    if (ctx.firstFrame) {
-      lines.push('镜头：保持参考图的构图与机位，' + ctx.camera.zh + '。');
-      lines.push('保持她的脸、服装、背景和光线一致。');
-    } else if (ctx.lastFrame) {
-      lines.push('镜头：最终落到参考图的构图与机位，' + ctx.camera.zh + '。');
-      lines.push('保持参考图中的脸、服装、背景和光线一致。');
-    } else if (ctx.firstAndLast) {
-      lines.push('镜头：从第一张参考图的构图开始，最终落到第二张参考图的构图，' + ctx.camera.zh + '。');
-      lines.push('保持两张参考图中的人物身份、服装和场景连续。');
-    } else {
-      let cameraLine = '镜头：' + ctx.framing.phraseZh + '；' + ctx.angle.zh + '；' + ctx.camera.zh;
-      if (s.lensId !== 'auto') cameraLine += '；' + ctx.lens.zh;
-      cameraLine += '。';
-      lines.push(cameraLine);
-      lines.push(ctx.multiRef
-        ? '保持参考角色与场景连续；脸、手、脚和服装不要漂移。'
-        : '保持脸、手、脚、服装和场景一致。');
-    }
-
-    if (ctx.includeAudio) {
-      lines.push('音乐：' + s.bpm + ' BPM ' + ctx.genre.musicZh + '，无人声、无对白。');
-    }
-
-    return lines.join('\n');
-  }
-
-  function buildVideoEn(s, ctx) {
-    const lines = [];
-    lines.push('Live-action, ' + s.aspect + ', ' + s.duration + ' seconds.');
-
-    if (ctx.firstFrame) {
-      lines.push('Use the uploaded reference image as the first frame; the subject is an adult woman. Preserve her face, hairstyle, outfit, body proportions, background, lighting, and framing.');
-      lines.push('Starting from her current ' + (s.refPosture === 'seated' ? 'seated pose' : 'pose') + '.');
-      lines.push('Dance style: ' + ctx.genre.nameEn + '.');
-      lines.push('Overall mood: ' + ctx.heat.toneEn + '.');
-    } else {
-      if (ctx.characterRef) {
-        lines.push('Use the uploaded image only as a character reference. Preserve her face and body proportions.');
-      }
-      lines.push('An adult woman in her mid-20s with ' + ctx.hair.en + '.');
-      lines.push('Makeup: ' + ctx.makeup.en + '.');
-      lines.push('Outfit: ' + ctx.outfit.en + '.');
-      lines.push('Expression: ' + ctx.expression.en + '.');
-      lines.push('Setting: ' + ctx.scene.en + '.');
-      lines.push('Lighting: ' + ctx.lighting.en + '.');
-      lines.push('Color palette: ' + ctx.color.en + '.');
-      lines.push('Starting pose: ' + ctx.startPose.phraseEn + '.');
-      lines.push('Overall mood: ' + ctx.heat.toneEn + '.');
-      lines.push('Dance style: ' + ctx.genre.nameEn + '.');
-    }
-
-    lines.push('Choreography:');
-    lines.push.apply(lines, timelineLines(ctx.segments, 'en'));
-
-    if (ctx.firstFrame) {
-      lines.push('Camera: keep the reference framing and camera position; ' + ctx.camera.en + '.');
-      lines.push('Keep her face, outfit, background, and lighting consistent.');
-    } else {
-      let cameraLine = 'Camera: ' + ctx.framing.phraseEn + '; ' + ctx.angle.nameEn.toLowerCase() + '; ' + ctx.camera.en;
-      if (s.lensId !== 'auto') cameraLine += '; shot on ' + ctx.lens.en;
-      cameraLine += '.';
-      lines.push(cameraLine);
-      lines.push('Keep her face, hands, feet, outfit, and the setting consistent.');
-    }
-
-    if (ctx.includeAudio) {
-      lines.push('Music: instrumental ' + ctx.genre.musicEn + ' at ' + s.bpm + ' BPM; no vocals, no dialogue.');
-    }
-
-    return lines.join('\n');
-  }
-
-  function buildImageZh(s, ctx) {
-    const lines = [];
-    lines.push('真人实拍写真，' + s.aspect + ' 画幅。');
-    if (s.refMode === 'reference') {
-      lines.push('仅将上传的参考图作为角色参考，保留她的五官与身材比例，重新生成下面的姿势。');
-    }
-    lines.push('一位成年女性，' + ctx.hair.zh + '。');
-    lines.push('妆容：' + ctx.makeup.zh + '。');
-    lines.push('服装：' + ctx.outfit.zh + '。');
-    lines.push('神情：' + ctx.expression.zh + '。');
-    lines.push('舞种：' + ctx.genre.name + '。');
-    lines.push(ctx.pose.phraseZh + '。');
-    lines.push('场景：' + ctx.scene.zh + '。');
-    lines.push('灯光：' + ctx.lighting.zh + '。');
-    lines.push('色调：' + ctx.color.zh + '。');
-
-    let cameraLine = '镜头：' + ctx.framing.phraseZh + '；' + ctx.angle.zh;
-    if (s.lensId !== 'auto') cameraLine += '；' + ctx.lens.zh;
-    if (s.dofId !== 'auto') cameraLine += '；' + ctx.dof.zh;
-    cameraLine += '。';
-    lines.push(cameraLine);
-    lines.push('整体气质：' + ctx.heat.toneZh + '。');
-
-    return lines.join('\n');
-  }
-
-  function buildImageEnNatural(s, ctx) {
-    const lines = [];
-    lines.push('A ' + s.aspect + ' editorial photograph, live-action, of an adult woman in her mid-20s with ' + ctx.hair.en + '.');
-    if (s.refMode === 'reference') {
-      lines.push('Use the uploaded image only as a character reference, preserving her face and body proportions, and generate the pose described below.');
-    }
-    lines.push('Makeup: ' + ctx.makeup.en + '.');
-    lines.push('Outfit: ' + ctx.outfit.en + '.');
-    lines.push('Expression: ' + ctx.expression.en + '.');
-    lines.push('Dance style: ' + ctx.genre.nameEn + '.');
-    lines.push(ctx.pose.phraseEn + '.');
-    lines.push('The setting is ' + ctx.scene.en + '.');
-    lines.push('Lighting: ' + ctx.lighting.en + '.');
-    lines.push('Color palette: ' + ctx.color.en + '.');
-
-    let cameraLine = 'Camera: ' + ctx.framing.phraseEn + '; ' + ctx.angle.nameEn.toLowerCase();
-    if (s.lensId !== 'auto') cameraLine += '; shot on ' + ctx.lens.en;
-    if (s.dofId !== 'auto') cameraLine += '; ' + ctx.dof.en;
-    cameraLine += '.';
-    lines.push(cameraLine);
-    lines.push('Overall mood: ' + ctx.heat.toneEn + '.');
-    lines.push('No text, no logos.');
-
-    return lines.join('\n');
-  }
-
-  function buildImageSd(s, ctx) {
-    const frameTags = {
-      full: 'full body',
-      knee: 'knees up',
-      waist: 'waist-up',
-      close: 'close-up'
-    };
-    const parts = [
-      'masterpiece',
-      'best quality',
-      'photorealistic',
-      'high detail',
-      'adult woman in her mid-20s',
-      ctx.hair.en,
-      ctx.makeup.en,
-      ctx.outfit.en,
-      ctx.pose.tagsEn,
-      ctx.expression.en,
-      ctx.scene.en,
-      ctx.lighting.en,
-      ctx.color.en,
-      ctx.angle.nameEn.toLowerCase(),
-      frameTags[ctx.framing.id] || 'full body'
-    ];
-    if (s.lensId !== 'auto') parts.push(ctx.lens.en);
-    if (s.dofId !== 'auto') parts.push(ctx.dof.en);
-    if (ctx.framing.id === 'full') parts.push('shoes visible', 'floor visible');
-    return parts.join(', ');
-  }
-
-  function h3Duration(s) {
-    return Number(s.duration).toFixed(2);
-  }
-
-  function h3SoundFields(s, ctx) {
-    return [
-      'overall_soundscape: ' + (ctx.includeAudio ? 'Low room tone, soft fabric movement, light heel clicks on the floor, and a subtle breath.' : 'N/A'),
-      'non_diegetic_music: ' + (ctx.includeAudio ? 'Instrumental ' + ctx.genre.musicEn + ' at ' + s.bpm + ' BPM; no vocals, no dialogue, ending on a soft accent with the final pose.' : 'N/A')
-    ];
-  }
-
-  function buildH3BaseEn(s, ctx) {
-    const duration = h3Duration(s);
-    let instr = '';
-    if (ctx.firstFrame) {
-      instr = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n';
-    } else if (ctx.lastFrame) {
-      instr = 'How the reference pictures align with the target video — <Picture 1> (from [Shot 1]) aligns with the ' + duration + '-second mark of the target video.\n\n';
-    } else if (ctx.firstAndLast) {
-      instr = 'How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark of the target video; Picture 2 (from Shot 1) aligns with the ' + duration + '-second mark of the target video.\n\n';
-    }
-
-    const lines = [];
-    lines.push('[Shot 1] Live-action, ' + s.aspect + ', ' + ctx.framing.phraseEn + '.');
-
-    if (ctx.firstFrame) {
-      lines.push('The adult woman from the reference image is fully referenced at 0.00 seconds. Preserve her face, hairstyle, outfit, body proportions, background, lighting, and framing. Starting from her current ' + (s.refPosture === 'seated' ? 'seated pose' : 'pose') + ', she begins to dance.');
-      lines.push('Dance style: ' + ctx.genre.nameEn + '. Overall mood: ' + ctx.heat.toneEn + '.');
-    } else if (ctx.lastFrame) {
-      lines.push('The video ends on the adult woman, pose, framing, lighting, and composition found in <Picture 1> at ' + duration + ' seconds.');
-      lines.push('It begins in a plausible earlier state: ' + ctx.startPose.phraseEn + '. Her appearance, outfit, and setting must match <Picture 1> throughout.');
-      lines.push('Dance style: ' + ctx.genre.nameEn + '. Overall mood: ' + ctx.heat.toneEn + '.');
-    } else if (ctx.firstAndLast) {
-      lines.push('The shot begins in the exact pose and framing of Picture 1 and must end on Picture 2 at ' + duration + ' seconds; the same adult woman and the same continuous space link both anchors.');
-      lines.push('Dance style: ' + ctx.genre.nameEn + '. Overall mood: ' + ctx.heat.toneEn + '.');
-    } else {
-      lines.push('An adult woman in her mid-20s with ' + ctx.hair.en + ', ' + ctx.makeup.en + ', wearing ' + ctx.outfit.en + '.');
-      lines.push('Starting pose: ' + ctx.startPose.phraseEn + '. The setting is ' + ctx.scene.en + '.');
-      lines.push('Her expression is ' + ctx.expression.en + '.');
-      lines.push('Dance style: ' + ctx.genre.nameEn + '. Overall mood: ' + ctx.heat.toneEn + '.');
-      lines.push('Lighting: ' + ctx.lighting.en + '. Color palette: ' + ctx.color.en + '.');
-    }
-
-    lines.push(timelineH3(ctx.segments, ctx.finalRef));
-    lines.push(ctx.cameraH3);
-    if (ctx.includeAudio) {
-      lines.push('Soft room tone, fabric movement, and quiet heel clicks punctuate the movement.');
-    }
-    lines.push('Avoid ' + ctx.negativeShort.en + '.');
-
-    const fields = [
-      'integrated_multimodal_description: ' + lines.join(' ')
-    ].concat(h3SoundFields(s, ctx));
-
-    return instr + fields.join('\n\n');
-  }
-
-  function h3RoleRetention(role, label) {
-    if (role === 'person') {
-      return label + ' (appears in [Shot 1]): fully_preserved - the woman\'s face and body proportions are retained.';
-    }
-    if (role === 'outfit') {
-      return label + ' (appears in [Shot 1]): fully_preserved - the outfit and its key details are retained.';
-    }
-    if (role === 'scene') {
-      return label + ' (appears in [Shot 1]): fully_preserved - the environment and its spatial character are retained.';
-    }
-    return label + ': weak_reference - the target video takes a weak reference from it for overall visual treatment.';
-  }
-
-  function buildH3RefEn(s, ctx) {
-    const plan = s.refMode === 'character'
-      ? [{
-          role: 'person',
-          roleInfo: find('multiRefRoles', 'person'),
-          pictureIndex: 1,
-          subjectIndex: 1,
-          pictureLabel: '<Picture 1>',
-          subjectLabel: '<Subject 1>'
-        }]
-      : (ctx.multiRefPlan || []);
-    const byRole = {};
-    plan.forEach(function (entry) { byRole[entry.role] = entry; });
-
-    const subjectDefs = plan.map(function (entry) {
-      if (entry.role === 'person') {
-        return entry.subjectLabel + ' is the adult woman in ' + entry.pictureLabel + '; preserve her face and body proportions.';
-      }
-      if (entry.role === 'outfit') {
-        return entry.subjectLabel + ' is the outfit shown in ' + entry.pictureLabel + '; preserve its cut, color, fabric, and key details.';
-      }
-      if (entry.role === 'scene') {
-        return entry.subjectLabel + ' is the environment shown in ' + entry.pictureLabel + '; preserve its layout, surfaces, and atmosphere.';
-      }
-      return entry.subjectLabel + ' is the visual style reference in ' + entry.pictureLabel + '; use it as a weak reference for overall lighting, color, and image texture.';
-    });
-
-    const personPhrase = byRole.person ? byRole.person.subjectLabel : 'an adult woman in her mid-20s';
-    const outfitPhrase = byRole.outfit ? byRole.outfit.subjectLabel : ctx.outfit.en;
-    const scenePhrase = byRole.scene ? byRole.scene.subjectLabel : ctx.scene.en;
-    let summaryText = '[reference generation] The target video shows ' + personPhrase +
-      ' performing a ' + ctx.genre.nameEn + ' routine, wearing ' + outfitPhrase +
-      ' in ' + scenePhrase + '.';
-    if (byRole.style) {
-      summaryText += ' The visual treatment takes a weak reference from ' + byRole.style.subjectLabel + '.';
-    }
-
-    const retention = plan.map(function (entry) {
-      return h3RoleRetention(entry.role, entry.subjectLabel);
-    });
-
-    const desc = [];
-    desc.push('The target video uses a live-action dance-editorial style, ' + s.aspect + ', with ' + ctx.lighting.en + ' and ' + ctx.color.en + '.');
-    desc.push('[Shot 1] ' + ctx.framing.phraseEn + '.');
-
-    if (byRole.person) {
-      desc.push('The dancer is ' + byRole.person.subjectLabel + ', the adult woman from ' + byRole.person.pictureLabel + '; preserve her face and body proportions.');
-      desc.push('She has ' + ctx.hair.en + ' and ' + ctx.makeup.en + '.');
-    } else {
-      desc.push('An adult woman in her mid-20s with ' + ctx.hair.en + ' and ' + ctx.makeup.en + ' is the dancer.');
-    }
-
-    if (byRole.outfit) {
-      desc.push('She wears ' + byRole.outfit.subjectLabel + ', the outfit from ' + byRole.outfit.pictureLabel + '.');
-    } else {
-      desc.push('She wears ' + ctx.outfit.en + '.');
-    }
-
-    if (byRole.scene) {
-      desc.push('The setting is ' + byRole.scene.subjectLabel + ', the environment from ' + byRole.scene.pictureLabel + '.');
-    } else {
-      desc.push('The setting is ' + ctx.scene.en + '.');
-    }
-
-    if (byRole.style) {
-      desc.push('The overall visual treatment takes a weak reference from ' + byRole.style.subjectLabel + '.');
-    }
-
-    desc.push('Her expression is ' + ctx.expression.en + '. Dance style: ' + ctx.genre.nameEn + '. Overall mood: ' + ctx.heat.toneEn + '.');
-    desc.push('Starting pose: ' + ctx.startPose.phraseEn + '.');
-    desc.push(timelineH3(ctx.segments, ctx.finalRef));
-    desc.push(ctx.cameraH3);
-    if (ctx.includeAudio) {
-      desc.push('Soft room tone, fabric movement, and quiet heel clicks punctuate the movement.');
-    }
-    desc.push('Avoid ' + ctx.negativeShort.en + '.');
-
-    return [
-      'subject_definitions:\n' + subjectDefs.join('\n'),
-      'summary:\n' + summaryText,
-      'retention_analysis:\n' + retention.join('\n'),
-      'detailed_description:\n' + desc.join(' ')
-    ].concat(h3SoundFields(s, ctx)).join('\n\n');
-  }
-
-  function buildH3En(s, ctx) {
-    if (s.refMode === 'character' || s.refMode === 'multi_ref') {
-      return buildH3RefEn(s, ctx);
-    }
-    return buildH3BaseEn(s, ctx);
-  }
-
-  function generate(state) {
-    const s = normalizeState(clone(state));
-    const platform = getPlatform(s.platformId);
-    const genre = getGenre(s.genreId);
-    const heat = getHeat(s.heat);
-    const expression = resolveExpression(s);
-    const framing = getFraming(getEffectiveFraming(s));
-    const angle = getAngle(s.angleId);
-    const camera = getCamera(s.cameraId);
-    const lens = getLens(s.lensId);
-    const dof = getDof(s.dofId);
-    const outfit = getOutfit(s.outfitId);
-    const hair = getHair(s.hairId);
-    const makeup = getMakeup(s.makeupId);
-    const scene = getScene(s.sceneId);
-    const lighting = getLighting(s.lightingId);
-    const color = getColor(s.colorId);
-    const pose = getPose(s.poseId);
-    const startPose = getStartPose(s.startPoseId);
-    const moves = getEffectiveMoves(s);
-    const segments = s.kind === 'video'
-      ? timelineSegments(Number(s.duration), moves, s.finalHold)
-      : [];
-    const firstFrame = isFirstFrame(s);
-    const lastFrame = isLastFrame(s);
-    const firstAndLast = isFirstAndLast(s);
-    const multiRef = isMultiRef(s);
-    const frameAnchored = locksVisuals(s);
-    const characterRef = isCharacterRef(s);
-    const multiRefPlan = multiRef ? getMultiRefPlan(s) : [];
-    const finalRef = s.kind === 'video'
-      ? (lastFrame
-        ? { zh: '参考图', en: '<Picture 1>' }
-        : (firstAndLast ? { zh: '第二张参考图', en: 'Picture 2' } : null))
-      : null;
-    const includeAudio = s.kind === 'video' && platform.audio && s.includeAudio;
-
-    const negative = negativeSet(s, platform);
-
-    const ctx = {
-      firstFrame: firstFrame,
-      lastFrame: lastFrame,
-      firstAndLast: firstAndLast,
-      frameAnchored: frameAnchored,
-      multiRef: multiRef,
-      multiRefPlan: multiRefPlan,
-      finalRef: finalRef,
-      characterRef: characterRef,
-      framing: framing,
-      angle: angle,
-      camera: camera,
-      lens: lens,
-      dof: dof,
-      outfit: outfit,
-      hair: hair,
-      makeup: makeup,
-      scene: scene,
-      lighting: lighting,
-      color: color,
-      pose: pose,
-      startPose: startPose,
-      expression: expression,
-      genre: genre,
-      heat: heat,
-      includeAudio: includeAudio,
-      segments: segments,
-      negativeShort: negative.short,
-      cameraH3: ''
-    };
-
-    if (s.kind === 'video') {
-      if (firstFrame) {
-        ctx.cameraH3 = s.cameraId === 'static'
-          ? 'The camera keeps the reference framing and stays static.'
-          : 'The camera keeps the reference framing, then ' + cameraSentenceTail(s.cameraId) + '.';
-      } else if (lastFrame) {
-        ctx.cameraH3 = s.cameraId === 'static'
-          ? 'The camera keeps a static shot that ends on the framing and angle of <Picture 1>.'
-          : (CAMERA_SENTENCE_EN[s.cameraId] || 'The camera holds a static shot.') + ' The final framing and angle must match <Picture 1>.';
-      } else if (firstAndLast) {
-        ctx.cameraH3 = s.cameraId === 'static'
-          ? 'The camera holds a static shot that begins in the framing of Picture 1 and ends on Picture 2.'
-          : (CAMERA_SENTENCE_EN[s.cameraId] || 'The camera holds a static shot.') + ' The shot begins in the framing of Picture 1 and ends on Picture 2.';
-      } else {
-        ctx.cameraH3 = CAMERA_SENTENCE_EN[s.cameraId] || 'The camera holds a static shot.';
-      }
-    }
-
-    let zhPositive = '';
-    let enPositive = '';
-    let zhText = '';
-    let enText = '';
-    let enNote = platform.recommendedLang === 'en' ? 'English recommended' : 'English version';
-    let zhNote = platform.recommendedLang === 'zh' ? '中文推荐版' : '中文参考版';
-
-    if (s.kind === 'video') {
-      zhPositive = buildVideoZh(s, ctx);
-      enPositive = buildVideoEn(s, ctx);
-
-      if (platform.writer === 'h3') {
-        enText = buildH3En(s, ctx);
-        enNote = (multiRef || characterRef)
-          ? 'H3 Ref2VA 六段字段（推荐英文）'
-          : 'H3 固定字段（推荐英文）';
-        zhText = zhPositive + '\n\n排除：' + negative.full.zh + '。';
-        zhNote = '中文参考（非 H3 固定字段）';
-      } else {
-        zhText = appendNegative(zhPositive, 'zh', platform, negative.full);
-        enText = appendNegative(enPositive, 'en', platform, negative.full);
-      }
-    } else {
-      zhPositive = buildImageZh(s, ctx);
-      const enLines = buildImageEnNatural(s, ctx);
-
-      if (platform.writer === 'sd') {
-        zhText = zhPositive;
-        zhNote = '中文自然语言参考；SD 通常推荐英文';
-        enPositive = buildImageSd(s, ctx);
-        enText = enPositive;
-        enNote = 'SD 关键词式正向，负向单独填写';
-      } else if (platform.writer === 'mj') {
-        zhText = zhPositive.split('\n').join(' ') + ' --ar ' + s.aspect + ' --style raw --no ' + negative.short.en;
-        enPositive = enLines;
-        enText = enLines.split('\n').join(' ') + ' --ar ' + s.aspect + ' --style raw --no ' + negative.short.en;
-        zhNote = '中文参考；MJ 通常使用英文 + 参数';
-        enNote = 'MJ 参数已写入';
-      } else {
-        zhText = appendNegative(zhPositive, 'zh', platform, negative.full);
-        enPositive = enLines;
-        enText = appendNegative(enLines, 'en', platform, negative.full);
-        zhNote = '中文自然语言';
-        enNote = 'English natural language';
-      }
-    }
-
-    const recommendedLang = platform.recommendedLang;
-    const summary = getSummary(s);
-
-    return {
-      state: s,
-      platform: platform,
-      summary: summary,
-      zh: {
-        text: zhText,
-        positive: zhPositive,
-        negative: negative.full.zh,
-        recommended: recommendedLang === 'zh',
-        note: zhNote,
-        separateNegative: platform.negativeMode === 'separate'
-      },
-      en: {
-        text: enText,
-        positive: enPositive,
-        negative: negative.full.en,
-        recommended: recommendedLang === 'en',
-        note: enNote,
-        separateNegative: platform.negativeMode === 'separate'
-      },
-      meta: {
-        firstFrame: firstFrame,
-        lastFrame: lastFrame,
-        firstAndLast: firstAndLast,
-        multiRef: multiRef,
-        frameAnchored: frameAnchored,
-        characterRef: characterRef,
-        includeAudio: includeAudio,
-        duration: s.duration,
-        aspect: s.aspect,
-        framing: framing,
-        moves: moves.map(function (move) { return move.name; }),
-        negativeMode: platform.negativeMode,
-        recommendedLang: recommendedLang,
-        h3: platform.writer === 'h3',
-        separateNegative: platform.negativeMode === 'separate'
-      }
-    };
-  }
-
-  function cameraSentenceTail(id) {
+  function cameraTail(id) {
     switch (id) {
       case 'slow_push': return 'pushes in slowly';
       case 'slow_truck': return 'trucks slowly to the side';
@@ -1181,16 +690,259 @@
     }
   }
 
-  function getPresetInfo(preset, state) {
-    return {
-      framing: getPresetFraming(preset),
-      status: getPresetStatus(preset, state)
-    };
+  function h3Duration(s) { return Number(s.duration).toFixed(2); }
+
+  function continuityEn() {
+    return 'Continuity across all shots: the same adult woman with a stable face, hairstyle, outfit and body proportions, one consistent space and light direction, crisp focus, natural grounded movement, and a clear ending pose.';
   }
 
-  function getMoveRecommendationIds(state) {
-    const genre = getGenre(state.genreId) || list('genres')[0];
-    return (genre.moves || []).slice();
+  function continuityZh() {
+    return '全片一致性：同一位成年女性，五官、发型、服装与身材比例稳定；空间与光线方向连续；焦点清晰，动作自然落地，结尾有明确姿势。';
+  }
+
+  function soundFields(s, ctx) {
+    if (!ctx.includeAudio) {
+      return [
+        'overall_soundscape: N/A',
+        'non_diegetic_music: N/A'
+      ];
+    }
+    return [
+      'overall_soundscape: Low room tone, soft fabric movement, light heel clicks on the beat, and a quiet breath.',
+      'non_diegetic_music: Instrumental ' + ctx.genre.musicEn + ' at ' + s.bpm + ' BPM, steady rhythm, ending on a soft accent with the final pose.'
+    ];
+  }
+
+  function shotLineEn(item, ctx) {
+    const shot = item.shot;
+    const parts = [];
+    if (item.index === 0) {
+      parts.push('[Shot 1] Live-action, ' + ctx.state.aspect + ', ' + item.framing.phraseEn + '.');
+    } else {
+      parts.push('At ' + item.timeCode + ', ' + item.transition.phraseEn + ' ' + item.framing.phraseEn + '.');
+    }
+    parts.push(capitalize(item.position.phraseEn) + '.');
+
+    if (item.index === 0) {
+      if (ctx.firstFrame) {
+        parts.push('The adult woman from <Picture 1> is fully referenced at 0.00 seconds. Preserve her face, hairstyle, outfit, body proportions, background, lighting and framing.');
+      } else if (ctx.firstAndLast) {
+        parts.push('The shot begins on Picture 1; the same adult woman and the same space link both anchors.');
+      } else if (ctx.lastFrame) {
+        parts.push('An adult woman in her mid-20s with ' + ctx.hair.en + ', ' + ctx.makeup.en + ', wearing ' + ctx.outfit.en + '.');
+      } else if (ctx.characterRef || ctx.multiRef) {
+        parts.push('The dancer is ' + (ctx.personLabel || 'an adult woman in her mid-20s') + '.');
+      } else {
+        parts.push('An adult woman in her mid-20s with ' + ctx.hair.en + ', ' + ctx.makeup.en + ', wearing ' + ctx.outfit.en + '.');
+        parts.push('Starting pose: ' + ctx.startPose.phraseEn + '. The setting is ' + ctx.scene.en + '.');
+        parts.push('Lighting: ' + ctx.lighting.en + '. Color palette: ' + ctx.color.en + '.');
+      }
+      parts.push('Expression: ' + ctx.expression.en + '. Dance style: ' + ctx.genre.nameEn + '. Overall mood: ' + ctx.heat.toneEn + '.');
+    } else if (ctx.lastFrame && item.final) {
+      parts.push('The final composition matches <Picture 1> at ' + h3Duration(ctx.state) + ' seconds, including her face, outfit, lighting and framing.');
+    }
+
+    if (item.move) {
+      parts.push(capitalize(item.move.phraseEn) + '.');
+      item.extraMoves.forEach(function (move) { parts.push('Then ' + move.phraseEn + '.'); });
+    } else {
+      parts.push('She holds a clear dance pose while the camera reveals the space.');
+    }
+    const cameraSentence = item.index === 0 && ctx.firstFrame && shot.cameraId === 'static'
+      ? 'The camera keeps the reference framing and stays static.'
+      : (CAMERA_SENTENCE_EN[shot.cameraId] || 'The camera holds a static shot.');
+    parts.push(capitalize(cameraSentence));
+    if (shot.focus) parts.push('[Focus: ' + shot.focus + ']');
+    if (item.final && ctx.state.finalHold) parts.push('The final second settles into a clear ending pose.');
+    if (shot.handoff) {
+      parts.push('[Handoff: ' + shot.handoff + ']');
+    } else if (!item.final) {
+      parts.push('This shot ends in a stable pose that the next shot continues from.');
+    }
+    return parts.join(' ');
+  }
+
+  function shotLineZh(item, ctx) {
+    const shot = item.shot;
+    const parts = ['镜头 ' + item.number + '（' + item.range + '）：' + item.framing.phraseZh + '。'];
+    parts.push(item.position.phraseZh + '。');
+    if (item.index === 0) {
+      if (ctx.firstFrame) {
+        parts.push('以参考图为首帧，保留图中成年女性的脸、发型、服装、身材比例、背景、光线与构图。');
+      } else if (ctx.firstAndLast) {
+        parts.push('从第一张参考图的姿势与构图开始，同一位成年女性贯穿全片。');
+      } else if (ctx.lastFrame) {
+        parts.push('一位成年女性，' + ctx.hair.zh + '，' + ctx.makeup.zh + '，穿' + ctx.outfit.zh + '。');
+      } else {
+        parts.push('一位成年女性，' + ctx.hair.zh + '，' + ctx.makeup.zh + '，穿' + ctx.outfit.zh + '。');
+        parts.push('起始姿态：' + ctx.startPose.phraseZh + '。');
+        parts.push('场景：' + ctx.scene.zh + '；灯光：' + ctx.lighting.zh + '；色调：' + ctx.color.zh + '。');
+      }
+      parts.push('神情：' + ctx.expression.zh + '；舞种：' + ctx.genre.name + '；气质：' + ctx.heat.toneZh + '。');
+    } else if (ctx.lastFrame && item.final) {
+      parts.push('最终构图对齐尾帧参考图，保留其中的脸、服装、光线与机位。');
+    }
+    if (item.move) {
+      parts.push(item.move.phraseZh + '。');
+      item.extraMoves.forEach(function (move) { parts.push('随后' + move.phraseZh + '。'); });
+    } else {
+      parts.push('保持清晰的舞蹈姿势，由镜头揭示空间。');
+    }
+    parts.push(CAMERA_SENTENCE_ZH[shot.cameraId] || '镜头保持固定');
+    parts.push('。');
+    if (shot.focus) parts.push('画面重点：' + shot.focus + '。');
+    if (item.final && ctx.state.finalHold) parts.push('最后 1 秒停在清晰的 ending pose。');
+    if (shot.handoff) parts.push('交接：' + shot.handoff + '。');
+    return parts.join('');
+  }
+
+  function buildH3BasePrompt(s, ctx, plan) {
+    const duration = h3Duration(s);
+    let instr = '';
+    if (ctx.firstFrame) {
+      instr = 'For the target video, at 0.00 seconds into the target video, <Picture 1> (from [Shot 1]) is fully referenced.\n\n';
+    } else if (ctx.lastFrame) {
+      instr = 'How the reference pictures align with the target video — <Picture 1> (from [Shot ' + plan.length + ']) aligns with the ' + duration + '-second mark of the target video.\n\n';
+    } else if (ctx.firstAndLast) {
+      instr = 'How the reference pictures align with the target video — Picture 1 (from Shot 1) aligns with the 0.00-second mark; Picture 2 (from Shot ' + plan.length + ') aligns with the ' + duration + '-second mark.\n\n';
+    }
+
+    const timeline = plan.map(function (item) { return shotLineEn(item, ctx); }).join(' ');
+    const fields = [
+      'integrated_multimodal_description: ' + timeline + ' ' + continuityEn(),
+      soundFields(s, ctx)[0],
+      soundFields(s, ctx)[1]
+    ];
+    return instr + fields.join('\n\n');
+  }
+
+  function h3RoleRetention(role, label, plan) {
+    const shots = plan.map(function (item) { return '[Shot ' + item.number + ']'; }).join(', ');
+    if (role === 'person') return label + ' (appears in ' + shots + '): fully_preserved - the adult woman\'s face and body proportions are retained.';
+    if (role === 'outfit') return label + ' (appears in ' + shots + '): fully_preserved - the outfit and its key details are retained.';
+    if (role === 'scene') return label + ' (appears in ' + shots + '): fully_preserved - the environment and its spatial character are retained.';
+    return label + ': weak_reference - overall lighting, color and image texture only.';
+  }
+
+  function buildH3RefPrompt(s, ctx, plan) {
+    const refPlan = ctx.refPlan;
+    const byRole = {};
+    refPlan.forEach(function (entry) { byRole[entry.role] = entry; });
+
+    const subjectDefs = refPlan.map(function (entry) {
+      if (entry.role === 'person') return entry.subjectLabel + ' is the adult woman in ' + entry.pictureLabel + '; preserve her face and body proportions.';
+      if (entry.role === 'outfit') return entry.subjectLabel + ' is the outfit shown in ' + entry.pictureLabel + '; preserve its cut, color, fabric and details.';
+      if (entry.role === 'scene') return entry.subjectLabel + ' is the environment in ' + entry.pictureLabel + '; preserve its layout, surfaces and atmosphere.';
+      return entry.subjectLabel + ' is the visual style reference in ' + entry.pictureLabel + '; use it as a weak reference for lighting, color and texture.';
+    });
+    const personPhrase = byRole.person ? byRole.person.subjectLabel : 'an adult woman in her mid-20s';
+    const outfitPhrase = byRole.outfit ? byRole.outfit.subjectLabel : ctx.outfit.en;
+    const scenePhrase = byRole.scene ? byRole.scene.subjectLabel : ctx.scene.en;
+    const summaryText = '[reference generation] A ' + s.duration + '-second ' + s.aspect +
+      ' dance video in ' + plan.length + ' shots showing ' + personPhrase + ' performing a ' +
+      ctx.genre.nameEn + ' routine, wearing ' + outfitPhrase + ' in ' + scenePhrase + '.';
+    const retention = refPlan.map(function (entry) { return h3RoleRetention(entry.role, entry.subjectLabel, plan); });
+
+    const desc = [plan.map(function (item) { return shotLineEn(item, ctx); }).join(' '), continuityEn()].join(' ');
+    const sounds = soundFields(s, ctx);
+    return [
+      'subject_definitions:\n' + subjectDefs.join('\n'),
+      'summary:\n' + summaryText,
+      'retention_analysis:\n' + retention.join('\n'),
+      'detailed_description:\n' + desc,
+      sounds[0],
+      sounds[1]
+    ].join('\n\n');
+  }
+
+  function buildZhPrompt(s, ctx, plan) {
+    const lines = ['真人实拍风格，' + s.aspect + '，' + s.duration + ' 秒，共 ' + plan.length + ' 个镜头。'];
+    lines.push('分镜时间线：');
+    plan.forEach(function (item) { lines.push(shotLineZh(item, ctx)); });
+    lines.push(continuityZh());
+    if (ctx.includeAudio) {
+      lines.push('声音：低频环境底噪、衣料摩擦、与节拍同步的轻鞋跟声与呼吸声。');
+      lines.push('配乐：' + s.bpm + ' BPM 的' + ctx.genre.musicZh + '，纯器乐，最后随定格落下轻音。');
+    } else {
+      lines.push('声音：无。');
+    }
+    return lines.join('\n');
+  }
+
+  function capitalize(text) {
+    return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+  }
+
+  function generate(state) {
+    const s = normalizeState(clone(state));
+    const refPlan = isMultiRef(s) ? getMultiRefPlan(s)
+      : (isCharacterRef(s)
+        ? [{ role: 'person', roleInfo: find('multiRefRoles', 'person'), pictureIndex: 1, pictureLabel: '<Picture 1>', subjectLabel: '<Subject 1>' }]
+        : []);
+    const plan = getStoryboardPlan(s);
+    const ctx = {
+      state: s,
+      firstFrame: isFirstFrame(s),
+      lastFrame: isLastFrame(s),
+      firstAndLast: isFirstAndLast(s),
+      multiRef: isMultiRef(s),
+      characterRef: isCharacterRef(s),
+      refPlan: refPlan,
+      personLabel: refPlan.find(function (entry) { return entry.role === 'person'; }),
+      genre: getGenre(s.genreId),
+      heat: getHeat(s.heat),
+      expression: resolveExpression(s),
+      hair: resolveLook(s, 'hair'),
+      makeup: resolveLook(s, 'makeup'),
+      outfit: resolveLook(s, 'outfit'),
+      scene: resolveLook(s, 'scene'),
+      lighting: resolveLook(s, 'lighting'),
+      color: resolveLook(s, 'color'),
+      startPose: getStartPose(s.startPoseId),
+      includeAudio: s.includeAudio,
+      finalHold: s.finalHold
+    };
+    ctx.personLabel = ctx.personLabel ? ctx.personLabel.subjectLabel : null;
+
+    const useRefFormat = ctx.characterRef || ctx.multiRef;
+    const enText = useRefFormat ? buildH3RefPrompt(s, ctx, plan) : buildH3BasePrompt(s, ctx, plan);
+    const zhText = buildZhPrompt(s, ctx, plan);
+    const warnings = plan.map(function (item) { return item.warning; }).filter(Boolean);
+
+    return {
+      state: s,
+      platform: getPlatform('h3'),
+      summary: getSummary(s),
+      storyboard: {
+        template: getStoryboardTemplate(s.storyboard.templateId),
+        plan: plan,
+        warnings: warnings
+      },
+      zh: {
+        text: zhText,
+        recommended: false,
+        note: '中文分镜稿：便于你检查镜头顺序、时间码和交接状态。'
+      },
+      en: {
+        text: enText,
+        recommended: true,
+        note: useRefFormat
+          ? 'H3 Ref2VA 六段字段（推荐）：按镜头顺序书写 detailed_description。'
+          : 'H3 三字段格式（推荐）：时间线 + 环境声 + 配乐。'
+      },
+      meta: {
+        refMode: s.refMode,
+        includeAudio: s.includeAudio,
+        duration: s.duration,
+        aspect: s.aspect,
+        shotCount: plan.length,
+        refFormat: useRefFormat,
+        frameAnchored: locksVisuals(s),
+        multiRef: ctx.multiRef,
+        characterRef: ctx.characterRef,
+        warnings: warnings
+      }
+    };
   }
 
   const API = {
@@ -1214,6 +966,9 @@
     getScene: getScene,
     getLighting: getLighting,
     getColor: getColor,
+    getEffectiveLook: resolveLook,
+    CUSTOM_ID: CUSTOM_ID,
+    CUSTOM_LOOK_FIELDS: CUSTOM_LOOK_FIELDS,
     getAngle: getAngle,
     getCamera: getCamera,
     getLens: getLens,
@@ -1222,18 +977,30 @@
     getStartPose: getStartPose,
     getMove: getMove,
     getPreset: getPreset,
+    getStoryboardTemplate: getStoryboardTemplate,
+    getStoryboardTemplates: function () { return list('storyboardTemplates'); },
+    getStoryboardPlan: getStoryboardPlan,
+    buildStoryboardShots: buildStoryboardShots,
+    getTransitions: function () { return list('shotTransitions'); },
+    getPositions: function () { return list('screenPositions'); },
+    getCaptureTransition: getTransition,
+    getPosition: getPosition,
+    maxMoves: maxMoves,
+    maxShots: maxShots,
     getEffectiveFraming: getEffectiveFraming,
     getEffectiveMoves: getEffectiveMoves,
     getMoveStatus: getMoveStatus,
     getStartPoseStatus: getStartPoseStatus,
-    getPoseStatus: getPoseStatus,
     getCameraStatus: getCameraStatus,
     getPresetStatus: getPresetStatus,
-    getPresetInfo: getPresetInfo,
-    getMoveRecommendationIds: getMoveRecommendationIds,
+    getPresetInfo: function (preset, state) {
+      return { framing: getPresetFraming(preset), status: getPresetStatus(preset, state) };
+    },
+    getPresetFraming: getPresetFraming,
+    getMoveRecommendationIds: function (state) {
+      return ((getGenre(state.genreId) || list('genres')[0]).moves || []).slice();
+    },
     getCompatibleStartPoses: getCompatibleStartPoses,
-    getCompatiblePoses: getCompatiblePoses,
-    maxMoves: maxMoves,
     isFirstFrame: isFirstFrame,
     isLastFrame: isLastFrame,
     isFirstAndLast: isFirstAndLast,
@@ -1243,9 +1010,14 @@
     usesStartPose: usesStartPose,
     getMultiRefSlots: getMultiRefSlots,
     getMultiRefPlan: getMultiRefPlan,
+    normalizeMultiRefs: normalizeMultiRefs,
+    applyVisualRecognition: applyVisualRecognition,
+    addMultiRefImage: addMultiRefImage,
+    removeMultiRefImage: removeMultiRefImage,
+    setMultiRefImageRole: setMultiRefImageRole,
+    MAX_MULTI_REF_IMAGES: MAX_MULTI_REF_IMAGES,
     isCharacterRef: isCharacterRef,
     resolveExpression: resolveExpression,
-    getPresetFraming: getPresetFraming,
     CAMERA_SENTENCE_EN: CAMERA_SENTENCE_EN,
     CAMERA_SENTENCE_ZH: CAMERA_SENTENCE_ZH
   };

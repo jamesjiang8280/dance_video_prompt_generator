@@ -1,15 +1,16 @@
-/* Hot Dance Prompt Studio - option libraries
- * Source: hot-dance-prompt skill references (dance-move-library, look-and-stage-library,
- * platform-recipes, prompt-examples, source-notes).
- * This file is intentionally dependency-free so the app runs from file://.
+/* MiniMax H3 Hot Dance Storyboard Studio - option libraries
+ * H3 only. Storyboard structure follows public MiniMax H3 prompt guides:
+ * shot table first, then H3 fields (timeline / soundscape / music).
+ * Dependency-free so the app runs from file:// or a local server.
  */
 
 const HOT_DANCE_DATA = {
   meta: {
-    title: '热舞提示词工坊',
-    version: '1.0.0',
+    title: 'MiniMax H3 热舞分镜工坊',
+    version: '2.0.0',
+    model: 'MiniMax H3',
     adultNote: '只生成成年女性的热辣舞蹈画面提示词。',
-    sourceNote: '内容提炼自 hot-dance-prompt skill 的 5 个参考库。'
+    sourceNote: '分镜与提示词结构参考公开 MiniMax H3 指南与社区实践。'
   },
 
   kinds: [
@@ -17,50 +18,15 @@ const HOT_DANCE_DATA = {
       id: 'video',
       name: '视频',
       en: 'Video',
-      desc: '图生视频或文生视频，带动作时间码与运镜。',
+      desc: 'MiniMax H3 视频生成：多分镜时间线、镜头语言与原生音效。',
       icon: '▶'
-    },
-    {
-      id: 'image',
-      name: '静态写真',
-      en: 'Still image',
-      desc: '文生图或角色参考图，输出一个明确的舞蹈姿势。',
-      icon: '▣'
     }
   ],
 
   platforms: [
     {
-      id: 'seedance',
-      name: 'Seedance',
-      kind: 'video',
-      recommendedLang: 'zh',
-      durations: [5, 8, 10],
-      aspects: ['9:16', '16:9', '1:1'],
-      audio: true,
-      refModes: ['none', 'first_frame', 'character'],
-      writer: 'natural',
-      negativeMode: 'append',
-      desc: '中文自然段 + 排除项，适合卡点、舞台、卧室热舞。',
-      note: '中文提示词通常最顺手；动作链要短。'
-    },
-    {
-      id: 'kling',
-      name: 'Kling',
-      kind: 'video',
-      recommendedLang: 'en',
-      durations: [5, 8, 10, 15],
-      aspects: ['9:16', '16:9', '1:1'],
-      audio: true,
-      refModes: ['none', 'first_frame', 'character'],
-      writer: 'natural',
-      negativeMode: 'append',
-      desc: '导演式英文动作指令；图生视频不必重复参考图外观。',
-      note: '复杂编舞优先用 Motion Control / 参考视频。'
-    },
-    {
       id: 'h3',
-      name: 'Hailuo / H3',
+      name: 'MiniMax H3',
       kind: 'video',
       recommendedLang: 'en',
       durations: [5, 8, 10, 15],
@@ -68,108 +34,90 @@ const HOT_DANCE_DATA = {
       audio: true,
       refModes: ['none', 'first_frame', 'last_frame', 'first_and_last', 'character', 'multi_ref'],
       writer: 'h3',
-      negativeMode: 'inline',
-      desc: '完整支持 T2VA / I2VA / L2VA / FL2VA / Ref2VA；固定字段输出。',
-      note: '首帧/尾帧/首尾帧使用 base 字段；角色/多参考使用 Ref2VA 六段字段。'
-    },
-    {
-      id: 'sora',
-      name: 'Sora',
-      kind: 'video',
-      recommendedLang: 'en',
-      durations: [5, 8, 10],
-      aspects: ['9:16', '16:9', '1:1'],
-      audio: true,
-      refModes: ['none', 'first_frame', 'character'],
-      writer: 'natural',
-      negativeMode: 'append',
-      desc: '一段完整镜头描述，可写声音与节奏。',
-      note: '保持单镜头；声音写到句末即可。'
-    },
-    {
-      id: 'veo',
-      name: 'Veo',
-      kind: 'video',
-      recommendedLang: 'en',
-      durations: [5, 8],
-      aspects: ['9:16', '16:9', '1:1'],
-      audio: true,
-      refModes: ['none', 'first_frame', 'character'],
-      writer: 'natural',
-      negativeMode: 'append',
-      desc: '自然语言镜头描述，适合氛围与光线描写。',
-      note: '不要在一次生成里加入多个切镜。'
-    },
-    {
-      id: 'runway',
-      name: 'Runway',
-      kind: 'video',
-      recommendedLang: 'en',
-      durations: [5, 10],
-      aspects: ['9:16', '16:9', '1:1'],
-      audio: false,
-      refModes: ['none', 'first_frame'],
-      writer: 'natural',
-      negativeMode: 'append',
-      desc: '简洁动作 + 镜头；适合 5 秒单动作。',
-      note: '动作数量越少越稳；不要写复杂编舞。'
-    },
-    {
-      id: 'wan',
-      name: 'Wan / Vidu',
-      kind: 'video',
-      recommendedLang: 'zh',
-      durations: [5, 8, 10],
-      aspects: ['9:16', '16:9', '1:1'],
-      audio: false,
-      refModes: ['none', 'first_frame', 'character'],
-      writer: 'natural',
-      negativeMode: 'append',
-      desc: '中文自然语言动作顺序，适合图生视频。',
-      note: '先主体、再动作、最后镜头与光线。'
-    },
-    {
-      id: 'sd',
-      name: 'SD 1.5 / SDXL',
-      kind: 'image',
-      recommendedLang: 'en',
-      durations: [],
-      aspects: ['9:16', '3:4', '1:1', '16:9'],
-      audio: false,
-      refModes: ['none', 'reference'],
-      writer: 'sd',
-      negativeMode: 'separate',
-      desc: '关键词式正向 + 独立 negative prompt。',
-      note: '英文关键词最通用；图生图另配参考权重。'
-    },
-    {
-      id: 'flux',
-      name: 'Flux',
-      kind: 'image',
-      recommendedLang: 'en',
-      durations: [],
-      aspects: ['9:16', '3:4', '1:1', '16:9'],
-      audio: false,
-      refModes: ['none', 'reference'],
-      writer: 'natural',
-      negativeMode: 'append',
-      desc: '自然语言长句；负面提示词效果较弱。',
-      note: '把最重要的限制直接写进正向描述。'
-    },
-    {
-      id: 'midjourney',
-      name: 'Midjourney',
-      kind: 'image',
-      recommendedLang: 'en',
-      durations: [],
-      aspects: ['9:16', '3:4', '1:1', '16:9'],
-      audio: false,
-      refModes: ['none', 'reference'],
-      writer: 'mj',
-      negativeMode: 'flags',
-      desc: '自然语言 + --ar / --style raw / --no。',
-      note: '图片参考请在平台侧使用角色/图片参考功能。'
+      desc: '只服务 MiniMax H3：T2VA / I2VA / L2VA / FL2VA / Ref2VA。',
+      note: 'H3 没有独立负面提示词字段，一致性约束写成正向句。'
     }
+  ],
+
+  /* 分镜模板：每个镜头给景别、机位、站位、运镜与转场默认值。 */
+  storyboardTemplates: [
+    {
+      id: 'establish_action_close',
+      name: '建立 → 推进 → 特写',
+      nameEn: 'Establish / action / close-up',
+      desc: '经典三段式：全景交代环境，中景推进动作，特写收在眼神。',
+      badge: '经典三段',
+      shots: [
+        { role: '建立镜头', framing: 'full', cameraId: 'static', position: 'center', transition: 'cut', focus: '交代环境、人物站位与全身轮廓', handoff: '她站稳在画面中央，面朝斜前方' },
+        { role: '动作推进', framing: 'knee', cameraId: 'slow_push', position: 'center', transition: 'cut', focus: '突出腰胯与肩颈的律动', handoff: '动作完成后重心落回双脚' },
+        { role: '情绪特写', framing: 'close', cameraId: 'static', position: 'center', transition: 'cut', focus: '眼神直视镜头，发丝掠过肩头', handoff: '表情停在清晰的最终状态' }
+      ]
+    },
+    {
+      id: 'four_beat',
+      name: '四拍递进',
+      nameEn: 'Four-beat progression',
+      desc: '全身 → 膝上 → 半身 → 特写，每拍一个动作重点。',
+      badge: '四拍',
+      shots: [
+        { role: '建立镜头', framing: 'full', cameraId: 'static', position: 'enter_left', transition: 'cut', focus: '人物入画并交代空间', handoff: '她已进入画面并站定' },
+        { role: '动作推进', framing: 'knee', cameraId: 'slow_truck', position: 'center', transition: 'cut', focus: '腰胯律动与脚步配合', handoff: '重心从右脚移到左脚' },
+        { role: '张力升级', framing: 'waist', cameraId: 'arc', position: 'center', transition: 'cut', focus: '肩颈与手臂线条', handoff: '她转向镜头方向' },
+        { role: '定格收尾', framing: 'close', cameraId: 'slow_push', position: 'center', transition: 'cut', focus: '眼神与唇角收住最后一拍', handoff: '停在 ending pose' }
+      ]
+    },
+    {
+      id: 'detail_reaction',
+      name: '细节 → 反应',
+      nameEn: 'Detail / reaction',
+      desc: '先给服装或发丝特写，再回到中景，最后落在面部反应。',
+      badge: '细节优先',
+      shots: [
+        { role: '建立镜头', framing: 'full', cameraId: 'static', position: 'center', transition: 'cut', focus: '交代完整造型与场景', handoff: '她站在原地，面向镜头' },
+        { role: '细节特写', framing: 'close', cameraId: 'slow_push', position: 'center', transition: 'cut', focus: '服装细节、手指与发丝', handoff: '手指停在服装边缘' },
+        { role: '动作展开', framing: 'knee', cameraId: 'arc', position: 'center', transition: 'cut', focus: '从细节回到完整身体律动', handoff: '她完成半圈转身' },
+        { role: '反应收尾', framing: 'close', cameraId: 'static', position: 'center', transition: 'match', focus: '眼神与嘴角的变化', handoff: '眼神保持到镜头结束' }
+      ]
+    },
+    {
+      id: 'quick_cut',
+      name: '卡点快切',
+      nameEn: 'Beat-synced cuts',
+      desc: '五个角度快速切换；每次切镜都换主体、空间或视点。',
+      badge: '快切',
+      shots: [
+        { role: '大远景建立', framing: 'full', cameraId: 'static', position: 'center', transition: 'cut', focus: '环境全貌与人物位置', handoff: '她在场景中的位置已明确' },
+        { role: '低角度', framing: 'full', cameraId: 'tilt_up', position: 'center', transition: 'cut', focus: '低机位强调气场', handoff: '她向上抬臂' },
+        { role: '手部细节', framing: 'close', cameraId: 'slow_push', position: 'center', transition: 'cut', focus: '手指与服装材质', handoff: '手部动作收住' },
+        { role: '侧向跟拍', framing: 'knee', cameraId: 'slow_truck', position: 'right', transition: 'cut', focus: '横向移动的节奏感', handoff: '她回到画面右侧' },
+        { role: '面部定格', framing: 'close', cameraId: 'static', position: 'center', transition: 'match', focus: '眼神落在镜头上', handoff: '停在最终表情' }
+      ]
+    },
+    {
+      id: 'one_take',
+      name: '一镜到底',
+      nameEn: 'One continuous take',
+      desc: '不分切：用一条运镜路径贯穿全程，揭示空间与情绪。',
+      badge: '长镜头',
+      single: true,
+      shots: [
+        { role: '连续长镜头', framing: 'full', cameraId: 'arc', position: 'center', transition: 'flow', focus: '镜头绕行中逐步收近，环境随路径揭示', handoff: '镜头停在清晰的人物特写构图' }
+      ]
+    }
+  ],
+
+  shotTransitions: [
+    { id: 'cut', name: '硬切', nameEn: 'Cut', phraseZh: '切到', phraseEn: 'the camera cuts to', desc: '只在主体、空间或状态变化时切。' },
+    { id: 'match', name: '姿态连贯', nameEn: 'Match cut', phraseZh: '以相同姿态自然接到', phraseEn: 'the shot flows into', desc: '用相似姿态或视线衔接，减少跳切感。' },
+    { id: 'flow', name: '连续运镜', nameEn: 'Continuous move', phraseZh: '镜头连续运动接到', phraseEn: 'the camera continues moving into', desc: '不硬切，用一次运镜带到下一画面。' }
+  ],
+
+  screenPositions: [
+    { id: 'center', name: '画面中央', nameEn: 'Center frame', phraseZh: '人物位于画面中央', phraseEn: 'the woman is centered in frame' },
+    { id: 'left', name: '画面左侧', nameEn: 'Frame left', phraseZh: '人物位于画面左侧', phraseEn: 'the woman is at frame left' },
+    { id: 'right', name: '画面右侧', nameEn: 'Frame right', phraseZh: '人物位于画面右侧', phraseEn: 'the woman is at frame right' },
+    { id: 'enter_left', name: '左侧入画', nameEn: 'Enters frame left', phraseZh: '她从画面左侧入画', phraseEn: 'she enters from frame left' },
+    { id: 'enter_right', name: '右侧入画', nameEn: 'Enters frame right', phraseZh: '她从画面右侧入画', phraseEn: 'she enters from frame right' }
   ],
 
   framings: [
@@ -250,13 +198,6 @@ const HOT_DANCE_DATA = {
       nameEn: 'Character reference',
       desc: '保留五官与身材比例；服装、场景、姿势可重新设计。',
       forKinds: ['video']
-    },
-    {
-      id: 'reference',
-      name: '参考图只锁角色',
-      nameEn: 'Character reference',
-      desc: '保留五官与身材比例；重新生成姿势、服装与场景。',
-      forKinds: ['image']
     },
     {
       id: 'multi_ref',

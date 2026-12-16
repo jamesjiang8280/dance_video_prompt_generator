@@ -1,0 +1,59 @@
+#!/bin/bash
+# 热舞提示词工坊 · macOS 一键启动脚本
+# 双击运行即可；关闭弹出的终端窗口即停止本地服务。
+# 固定使用 16678 端口；若该端口已被占用，脚本会拒绝启动并提示先关闭占用进程。
+
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+PORT=16678
+
+# 没有 python3 时，退化为直接用默认浏览器打开静态页面（项目本身完全离线）。
+if ! command -v python3 >/dev/null 2>&1; then
+  echo "未检测到 python3，将直接用默认浏览器打开 index.html。"
+  open "index.html"
+  exit 0
+fi
+
+# 端口占用检测：端口固定，不允许自动顺延。已占用则拒绝启动。
+if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+  echo "错误：端口 ${PORT} 已被占用，无法启动新服务。" >&2
+  echo "" >&2
+  echo "当前占用 ${PORT} 端口的进程：" >&2
+  lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >&2
+  echo "" >&2
+  echo "请先关闭占用该端口的进程，再重新运行本脚本：" >&2
+  echo "  kill \$(lsof -ti TCP:${PORT} -sTCP:LISTEN)" >&2
+  exit 1
+fi
+
+URL="http://127.0.0.1:${PORT}/index.html"
+echo "本地服务已启动：${URL}"
+echo "在浏览器中打开该地址；关闭此终端窗口即可停止服务。"
+
+SERVER_PID=""
+cleanup() {
+  if [[ -n "$SERVER_PID" ]]; then
+    kill "$SERVER_PID" 2>/dev/null || true
+  fi
+}
+trap cleanup EXIT INT TERM
+
+python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+SERVER_PID=$!
+
+# 等待服务就绪，再打开浏览器。
+for _ in $(seq 1 25); do
+  if curl -fsS "http://127.0.0.1:${PORT}/index.html" -o /dev/null 2>/dev/null; then
+    break
+  fi
+  sleep 0.2
+done
+
+# NO_BROWSER=1 时只启动服务，不打开浏览器（便于脚本化测试）。
+if [[ "${NO_BROWSER:-0}" != "1" ]]; then
+  open "$URL"
+fi
+
+wait "$SERVER_PID"

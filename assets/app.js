@@ -1,5 +1,6 @@
-/* Hot Dance Prompt Studio - UI controller
- * State is local-only. No network calls. No image analysis.
+/* MiniMax H3 Hot Dance Storyboard Studio - UI controller
+ * State is local-only. Reference images are previewed locally and only sent to
+ * the configured model when the user explicitly clicks "recognize".
  */
 
 (function () {
@@ -7,11 +8,10 @@
 
   const DATA = window.HOT_DANCE_DATA;
   const ENGINE = window.PromptEngine;
-  const STORAGE_KEY = 'hot-dance-prompt-studio-v1';
+  const STORAGE_KEY = 'h3-storyboard-studio-v2';
   const BPM_OPTIONS = [70, 80, 85, 90, 100, 105, 110, 115, 120, 125, 130];
 
   const NEED_LABEL = { close: '特写', waist: '半身', knee: '膝上', full: '全身' };
-  const PROP_LABEL = { chair: '椅子', sofa: '沙发', mirror: '镜子' };
 
   const REGION_SWATCH = {
     head: 'linear-gradient(135deg,#ffc1cc,#7b2e4b)',
@@ -24,54 +24,70 @@
     seated: 'linear-gradient(135deg,#c69b6d,#4a2f2d)'
   };
 
+  const CUSTOM_CARD = {
+    id: 'custom',
+    name: '自定义',
+    nameEn: 'Custom',
+    swatch: 'linear-gradient(135deg,#5d476b,#1b1622)',
+    color: '#4c3a56'
+  };
+
+  const LOOK_CUSTOM_FIELDS = [
+    { name: 'outfit', idKey: 'outfitId', textKey: 'outfitCustom', dataKey: 'outfits', label: '服装', gridId: 'outfitGrid', boxId: 'outfitCustomBox', inputId: 'outfitCustomInput' },
+    { name: 'hair', idKey: 'hairId', textKey: 'hairCustom', dataKey: 'hairstyles', label: '发型', gridId: 'hairGrid', boxId: 'hairCustomBox', inputId: 'hairCustomInput' },
+    { name: 'makeup', idKey: 'makeupId', textKey: 'makeupCustom', dataKey: 'makeups', label: '妆容', gridId: 'makeupGrid', boxId: 'makeupCustomBox', inputId: 'makeupCustomInput' },
+    { name: 'scene', idKey: 'sceneId', textKey: 'sceneCustom', dataKey: 'scenes', label: '场景', gridId: 'sceneGrid', boxId: 'sceneCustomBox', inputId: 'sceneCustomInput' },
+    { name: 'lighting', idKey: 'lightingId', textKey: 'lightingCustom', dataKey: 'lightings', label: '灯光', gridId: 'lightingGrid', boxId: 'lightingCustomBox', inputId: 'lightingCustomInput' },
+    { name: 'color', idKey: 'colorId', textKey: 'colorCustom', dataKey: 'colors', label: '色调', gridId: 'colorGrid', boxId: 'colorCustomBox', inputId: 'colorCustomInput' }
+  ];
+
   const STEPS = [
     {
-      short: '目标',
-      kicker: 'STEP 01 / TARGET',
-      title: '先把镜头目标定下来',
-      desc: '决定视频或静态写真、目标平台、时长、画幅和参考图关系。首帧/尾帧/首尾帧会锁定对应外观与构图；H3 还支持多参考图。',
+      short: '目标', kicker: 'STEP 01 / TARGET',
+      title: '先把 H3 镜头目标定下来',
+      desc: '只生成 MiniMax H3 视频：时长、画幅和参考图关系。首帧/尾帧/首尾帧会锁定对应外观与构图。',
       footer: '目标确定后，后续库只会展示可用的内容。'
     },
     {
-      short: '气质',
-      kicker: 'STEP 02 / MOOD',
+      short: '气质', kicker: 'STEP 02 / MOOD',
       title: '选一个舞种和她的气场',
       desc: '舞种决定推荐动作、BPM 和音乐；辣度只改变语气、眼神与镜头张力，不改变成年边界。',
       footer: '切换舞种会更新推荐动作；BPM 默认跟随舞种。'
     },
     {
-      short: '造型',
-      kicker: 'STEP 03 / LOOK',
+      short: '造型', kicker: 'STEP 03 / LOOK',
       title: '从造型库挑一套完整 look',
-      desc: '服装、发型和妆容各选一个。让它们与场景、灯光和舞种对得上，不要在一张画面里堆两套风格。',
-      footer: '一套主造型，最多两个配饰。'
+      desc: '服装、发型和妆容各选一个，也可选「自定义」自行输入文本。AI 识别后会预选「自定义」并自动填好识别到的造型描述。',
+      footer: '一套主造型，最多两个配饰；自定义文本会直接写入 H3 提示词。'
     },
     {
-      short: '舞台',
-      kicker: 'STEP 04 / SET',
+      short: '舞台', kicker: 'STEP 04 / SET',
       title: '搭建场景、灯光和色调',
-      desc: '从场景库和灯光库中各选一个，再决定色调。一次生成只保留一个场景、一个主光方向。',
-      footer: '避免柔光、硬光、霓虹、烛光同时出现。'
+      desc: '场景、灯光和色调各选一个，也可选「自定义」自行输入文本。AI 识别后会预选「自定义」并自动填好识别到的场景、灯光和色调描述。',
+      footer: '一次生成只保留一个场景、一个主光方向；自定义文本会直接写入 H3 提示词。'
     },
     {
-      short: '镜头',
-      kicker: 'STEP 05 / CAMERA',
-      title: '用什么景别和机位拍她',
-      desc: '景别决定哪些动作可见；运镜只选一个。参考帧模式只允许改运镜，不改构图。',
+      short: '镜头', kicker: 'STEP 05 / CAMERA',
+      title: '定下主景别与主运镜',
+      desc: '主景别决定哪些动作可见；分镜步骤会在此基础上安排每一镜的景别与运镜。',
       footer: '半身图不写脚步；全身动作保留脚和地面。'
     },
     {
-      short: '动作',
-      kicker: 'STEP 06 / MOTION',
+      short: '动作', kicker: 'STEP 06 / MOTION',
       title: '把热辣感拆成可执行的动作',
-      desc: '选导演模板，或自己组合 3–5 个动作。每个动作都要有身体部位、方向、重心和节拍；静态写真只选一个姿势。',
+      desc: '选导演模板，或自己组合 3–5 个动作。每个动作都要有身体部位、方向、重心和节拍。',
       footer: '一个动作只做一件事；别把旋转、跳跃、下蹲连写。'
     },
     {
-      short: '提示词',
-      kicker: 'STEP 07 / PROMPT',
-      title: '提示词已经写好了',
-      desc: '中文版和 English 版都已生成。按平台选择推荐版本，复制到目标工具即可。',
+      short: '分镜', kicker: 'STEP 07 / STORYBOARD',
+      title: '把动作排成分镜时间线',
+      desc: '先选结构，再逐镜设置景别、运镜、站位、动作和交接。时间码表示新镜头从哪里开始。',
+      footer: '每次切镜都要带来新主体、新空间或新状态。'
+    },
+    {
+      short: '提示词', kicker: 'STEP 08 / PROMPT',
+      title: 'H3 提示词已经写好了',
+      desc: '英文版按 H3 三字段或 Ref2VA 六段字段输出；中文版是便于审阅的分镜稿。',
       footer: '提示词只描述成年女性，不生成图片或视频。'
     }
   ];
@@ -84,11 +100,7 @@
   const refImages = {
     first: null,
     last: null,
-    character: null,
-    'multi:0': null,
-    'multi:1': null,
-    'multi:2': null,
-    'multi:3': null
+    character: null
   };
 
   const $ = function (id) { return document.getElementById(id); };
@@ -107,26 +119,18 @@
     toast.textContent = message;
     toast.classList.add('is-visible');
     if (toastTimer) window.clearTimeout(toastTimer);
-    toastTimer = window.setTimeout(function () {
-      toast.classList.remove('is-visible');
-    }, 2300);
+    toastTimer = window.setTimeout(function () { toast.classList.remove('is-visible'); }, 2300);
   }
 
   function saveState() {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (error) {
-      /* file:// or privacy mode may disable storage; the builder still works in-memory. */
-    }
+    try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (error) { /* storage may be unavailable */ }
   }
 
   function loadState() {
     try {
       const raw = window.localStorage.getItem(STORAGE_KEY);
       if (raw) return ENGINE.normalizeState(JSON.parse(raw));
-    } catch (error) {
-      /* ignore unavailable / corrupt localStorage */
-    }
+    } catch (error) { /* ignore corrupt localStorage */ }
     return ENGINE.makeDefaultState();
   }
 
@@ -166,21 +170,14 @@
     const match = window.location.hash.match(/step=(\d+)/);
     if (!match) return null;
     const n = Number(match[1]);
-    if (n < 1 || n > STEPS.length) return null;
-    return n - 1;
+    return n >= 1 && n <= STEPS.length ? n - 1 : null;
   }
 
   function updateHash() {
-    try {
-      window.history.replaceState(null, '', '#step=' + (currentStep + 1));
-    } catch (error) {
-      /* Some file:// contexts refuse history updates; navigation still works. */
-    }
+    try { window.history.replaceState(null, '', '#step=' + (currentStep + 1)); } catch (error) { /* noop */ }
   }
 
-  /* ---------------------------------------------------------------- */
-  /* generic renderers                                                */
-  /* ---------------------------------------------------------------- */
+  /* ---------------------- generic renderers ----------------------- */
 
   function renderChoiceGrid(el, items, options) {
     if (!el) return;
@@ -188,7 +185,6 @@
       el.innerHTML = '<p class="field-note">当前没有可用选项。</p>';
       return;
     }
-
     el.innerHTML = items.map(function (item) {
       const id = String(item.id);
       const selected = options.isSelected(item);
@@ -198,39 +194,54 @@
       const subtitle = options.getSub ? options.getSub(item) : (item.nameEn || '');
       const description = options.getDesc ? options.getDesc(item) : (item.desc || '');
       const swatch = options.getSwatch ? options.getSwatch(item) : '';
-      const extraClass = options.getClass ? options.getClass(item) : '';
-
-      return (
-        '<button type="button" class="choice-card ' +
-        (selected ? 'is-selected ' : '') +
-        (status.ok ? '' : 'is-disabled ') +
-        extraClass +
-        '" data-id="' + esc(id) + '" ' +
-        (status.ok ? '' : 'disabled ') +
-        'title="' + esc(status.ok ? (subtitle || item.name) : (status.reason || '不可用')) + '" ' +
-        'aria-pressed="' + (selected ? 'true' : 'false') + '">' +
-          '<span class="card-top">' +
-            (swatch ? '<span class="swatch" style="--swatch:' + esc(swatch) + '"></span>' : '') +
-            '<span class="card-copy">' +
-              '<span class="card-title">' + esc(item.name || id) + '</span>' +
-              (subtitle ? '<span class="card-sub">' + esc(subtitle) + '</span>' : '') +
-            '</span>' +
-          '</span>' +
-          (description ? '<span class="card-desc">' + esc(description) + '</span>' : '') +
-          (badges.length ? '<span class="card-tags">' + badges.map(function (badge) {
-            if (typeof badge === 'string') return '<span class="tag">' + esc(badge) + '</span>';
-            return '<span class="tag ' + esc(badge.className || '') + '">' + esc(badge.text) + '</span>';
-          }).join('') + '</span>' : '') +
-        '</button>'
-      );
+      return '<button type="button" class="choice-card ' + (selected ? 'is-selected ' : '') +
+        (status.ok ? '' : 'is-disabled ') + '" data-id="' + esc(id) + '" ' +
+        (status.ok ? '' : 'disabled ') + 'title="' + esc(status.ok ? (subtitle || item.name) : status.reason) +
+        '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
+        '<span class="card-top">' +
+          (swatch ? '<span class="swatch" style="--swatch:' + esc(swatch) + '"></span>' : '') +
+          '<span class="card-copy"><span class="card-title">' + esc(item.name || id) + '</span>' +
+          (subtitle ? '<span class="card-sub">' + esc(subtitle) + '</span>' : '') + '</span>' +
+        '</span>' +
+        (description ? '<span class="card-desc">' + esc(description) + '</span>' : '') +
+        (badges.length ? '<span class="card-tags">' + badges.map(function (badge) {
+          if (typeof badge === 'string') return '<span class="tag">' + esc(badge) + '</span>';
+          return '<span class="tag ' + esc(badge.className || '') + '">' + esc(badge.text) + '</span>';
+        }).join('') + '</span>' : '') +
+      '</button>';
     }).join('');
-
     el.querySelectorAll('.choice-card').forEach(function (button) {
       button.addEventListener('click', function () {
-        if (button.disabled) return;
-        options.onSelect(button.getAttribute('data-id'));
+        if (!button.disabled) options.onSelect(button.getAttribute('data-id'));
       });
     });
+  }
+
+  function renderCustomEntry(field, locked) {
+    const box = $(field.boxId);
+    const input = $(field.inputId);
+    if (!box || !input) return;
+    const active = state[field.idKey] === 'custom';
+    box.hidden = !active;
+    input.disabled = Boolean(locked);
+    if (document.activeElement !== input) input.value = state[field.textKey] || '';
+  }
+
+  function renderCustomizableGrid(field, locked) {
+    const lockStatus = function () {
+      return locked ? { ok: false, reason: '参考帧模式继承参考图' } : { ok: true, reason: '' };
+    };
+    const card = Object.assign({}, CUSTOM_CARD, {
+      desc: '自己描述' + field.label + '；AI 识别后会预选此项并填好文本'
+    });
+    const items = (DATA[field.dataKey] || []).concat([card]);
+    renderChoiceGrid($(field.gridId), items, {
+      isSelected: function (item) { return item.id === state[field.idKey]; },
+      onSelect: function (id) { setSimple(field.idKey, id); },
+      getStatus: lockStatus,
+      getSwatch: function (item) { return item.swatch; }
+    });
+    renderCustomEntry(field, locked);
   }
 
   function renderPills(el, items, selectedValue, onSelect) {
@@ -241,11 +252,8 @@
         '" data-value="' + esc(item.value) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
         esc(item.label) + '</button>';
     }).join('');
-
     el.querySelectorAll('.pill').forEach(function (button) {
-      button.addEventListener('click', function () {
-        onSelect(button.getAttribute('data-value'));
-      });
+      button.addEventListener('click', function () { onSelect(button.getAttribute('data-value')); });
     });
   }
 
@@ -255,6 +263,7 @@
       return '<option value="' + esc(option.value) + '">' + esc(option.label) + '</option>';
     }).join('');
     select.value = String(value);
+    if (select.value !== String(value) && options.length) select.value = String(options[0].value);
   }
 
   function buildStepper() {
@@ -263,91 +272,35 @@
     stepper.innerHTML = STEPS.map(function (step, index) {
       return '<button type="button" class="step-tab" data-step="' + index + '">' +
         '<span class="step-number">' + String(index + 1).padStart(2, '0') + '</span>' +
-        '<span class="step-label">' + esc(step.short) + '</span>' +
-        '</button>';
+        '<span class="step-label">' + esc(step.short) + '</span></button>';
     }).join('');
   }
 
-  /* ---------------------------------------------------------------- */
-  /* state actions                                                    */
-  /* ---------------------------------------------------------------- */
+  /* ---------------------- state actions --------------------------- */
 
   function movesMatchGenre(current, genre) {
     if (!genre) return false;
-    const test = Object.assign({}, current, {
-      genreId: genre.id,
-      moves: (genre.moves || []).slice()
-    });
+    const test = Object.assign({}, current, { genreId: genre.id, moves: (genre.moves || []).slice() });
     const recommended = ENGINE.getEffectiveMoves(test).map(function (move) { return move.id; }).sort();
     const selected = (current.moves || []).slice().sort();
-    return recommended.length === selected.length &&
-      recommended.every(function (id, index) { return id === selected[index]; });
-  }
-
-  function setKind(kind) {
-    if (state.kind === kind) return;
-    if (kind === 'image') {
-      state.kind = 'image';
-      state.platformId = 'sd';
-      state.aspect = '3:4';
-      state.refMode = state.refMode === 'none' ? 'none' : 'reference';
-      state.cameraId = 'static';
-      state.lensId = 'auto';
-      state.dofId = 'auto';
-      if (state.genreId === 'chair') {
-        state.poseId = 'chair';
-        state.framing = 'full';
-      }
-    } else {
-      state.kind = 'video';
-      state.platformId = 'seedance';
-      state.aspect = '9:16';
-      state.duration = 8;
-      state.refMode = state.refMode === 'reference' ? 'character' : 'none';
-      state.cameraId = 'slow_push';
-      state.startPoseId = state.genreId === 'chair' ? 'chair' : 'front';
-      state.includeAudio = true;
-      state.lensId = 'auto';
-      state.dofId = 'auto';
-    }
-    sync({ toast: kind === 'image' ? '已切换到静态写真' : '已切换到视频' });
-  }
-
-  function setPlatform(id) {
-    const oldRef = state.refMode;
-    state.platformId = id;
-    sync();
-    if (oldRef !== state.refMode) {
-      const ref = ENGINE.getRefMode(state.refMode);
-      showToast('当前平台不支持原来的参考方式，已切换为：' + (ref ? ref.name : '无参考图'));
-    }
+    return recommended.length === selected.length && recommended.every(function (id, index) { return id === selected[index]; });
   }
 
   function setGenre(id) {
     const oldGenre = ENGINE.getGenre(state.genreId);
     const newGenre = ENGINE.getGenre(id);
-    if (!newGenre) return;
-    if (oldGenre && oldGenre.id === newGenre.id) return;
-
+    if (!newGenre || (oldGenre && oldGenre.id === newGenre.id)) return;
     const updateMoves = newGenre.id === 'chair' || movesMatchGenre(state, oldGenre);
     const updateBpm = newGenre.id === 'chair' || (oldGenre && Number(state.bpm) === Number(oldGenre.bpm));
-
     state.genreId = newGenre.id;
     if (updateMoves) state.moves = (newGenre.moves || []).slice();
     if (updateBpm) state.bpm = newGenre.bpm;
-
     if (newGenre.id === 'chair') {
-      if (state.kind === 'video') {
-        if (ENGINE.usesStartPose(state)) state.startPoseId = 'chair';
-        if (!ENGINE.locksVisuals(state)) state.framing = 'full';
-      } else {
-        state.poseId = 'chair';
-        state.framing = 'full';
-      }
-    } else if (state.kind === 'video' && state.startPoseId === 'chair') {
+      if (ENGINE.usesStartPose(state)) state.startPoseId = 'chair';
+      if (!ENGINE.locksVisuals(state)) state.framing = 'full';
+    } else if (state.startPoseId === 'chair') {
       state.startPoseId = 'front';
     }
-
     sync({ toast: '已切换舞种：' + newGenre.name });
   }
 
@@ -365,27 +318,16 @@
 
   function setMove(id) {
     const move = ENGINE.getMove(id);
-    if (!move) return;
-    const status = ENGINE.getMoveStatus(move, state);
-    if (!status.ok) return;
-    const selected = state.moves.includes(id);
+    if (!move || !ENGINE.getMoveStatus(move, state).ok) return;
+    const selected = state.moves.indexOf(id) !== -1;
     const max = ENGINE.maxMoves(state.duration);
-
     if (selected) {
-      if (state.moves.length === 1) {
-        showToast('至少保留一个动作');
-        return;
-      }
+      if (state.moves.length === 1) { showToast('至少保留一个动作'); return; }
       state.moves = state.moves.filter(function (item) { return item !== id; });
     } else {
-      if (state.moves.length >= max) {
-        showToast('当前时长最多 ' + max + ' 个动作，请先取消一个');
-        return;
-      }
+      if (state.moves.length >= max) { showToast('当前时长最多 ' + max + ' 个动作，请先取消一个'); return; }
       state.moves = state.moves.concat(id);
-      if (move.chair && state.kind === 'video' && ENGINE.usesStartPose(state)) {
-        state.startPoseId = 'chair';
-      }
+      if (move.chair && ENGINE.usesStartPose(state)) state.startPoseId = 'chair';
     }
     sync();
   }
@@ -394,9 +336,7 @@
     const genre = ENGINE.getGenre(state.genreId);
     if (!genre) return;
     state.moves = (genre.moves || []).slice();
-    if (state.genreId === 'chair' && state.kind === 'video' && ENGINE.usesStartPose(state)) {
-      state.startPoseId = 'chair';
-    }
+    if (state.genreId === 'chair' && ENGINE.usesStartPose(state)) state.startPoseId = 'chair';
     sync({ toast: '已填入推荐动作' });
   }
 
@@ -404,16 +344,54 @@
     const preset = ENGINE.getPreset(id);
     if (!preset) return;
     const status = ENGINE.getPresetStatus(preset, state);
-    if (!status.ok) {
-      showToast(status.reason || '当前设置下不能套用这个模板');
-      return;
-    }
+    if (!status.ok) { showToast(status.reason || '当前设置下不能套用这个模板'); return; }
     state = ENGINE.applyPreset(state, preset);
     sync({ toast: '已套用模板：' + preset.name });
   }
 
   function setSimple(field, value) {
     state[field] = value;
+    sync();
+  }
+
+  function setTemplate(id) {
+    const template = ENGINE.getStoryboardTemplate(id);
+    if (!template) return;
+    state.storyboard.templateId = template.id;
+    state.storyboard.shotCount = template.single ? 1 : state.storyboard.shotCount;
+    state.storyboard.shots = ENGINE.buildStoryboardShots(state, template.id, state.storyboard.shotCount);
+    sync({ toast: '已套用分镜结构：' + template.name });
+  }
+
+  function setShotCount(value) {
+    const template = ENGINE.getStoryboardTemplate(state.storyboard.templateId);
+    if (template.single) return;
+    const n = Math.max(2, Math.min(ENGINE.maxShots(state.duration), Number(value)));
+    state.storyboard.shotCount = n;
+    state.storyboard.shots = ENGINE.buildStoryboardShots(state, template.id, n);
+    sync();
+  }
+
+  function updateShotField(index, field, value) {
+    const shot = state.storyboard.shots[index];
+    if (!shot) return;
+    if (field === 'framing') {
+      shot.framing = value;
+      const camera = ENGINE.getCamera(shot.cameraId);
+      if (!camera || camera.allowed.indexOf(value) === -1) shot.cameraId = 'static';
+    } else if (field === 'cameraId') {
+      const camera = ENGINE.getCamera(value);
+      if (!camera || camera.allowed.indexOf(shot.framing) === -1) return;
+      shot.cameraId = value;
+    } else if (field === 'moveId') {
+      shot.moveId = value;
+    } else if (field === 'transition') {
+      shot.transition = value;
+    } else if (field === 'position') {
+      shot.position = value;
+    } else if (field === 'focus' || field === 'handoff') {
+      shot[field] = value.slice(0, 160);
+    }
     sync();
   }
 
@@ -431,20 +409,12 @@
   }
 
   function switchToCharacter() {
-    if (state.kind !== 'video' || !ENGINE.locksVisuals(state)) return;
-    const platform = ENGINE.getPlatform(state.platformId);
-    if (!platform || platform.refModes.indexOf('character') === -1) {
-      setStep(0, { scroll: true });
-      showToast('当前平台不支持角色参考，请回到目标步骤切换参考关系');
-      return;
-    }
+    if (!ENGINE.locksVisuals(state)) return;
     state.refMode = 'character';
     sync({ toast: '已改为角色参考，造型与场景设置现在生效' });
   }
 
-  /* ---------------------------------------------------------------- */
-  /* reference slots (local preview only)                             */
-  /* ---------------------------------------------------------------- */
+  /* ---------------------- reference images ------------------------ */
 
   function clearRefImageByKey(key) {
     const image = refImages[key];
@@ -453,67 +423,57 @@
   }
 
   function clearAllReferenceImages() {
-    Object.keys(refImages).forEach(function (key) {
-      clearRefImageByKey(key);
-    });
+    Object.keys(refImages).forEach(function (key) { clearRefImageByKey(key); });
     pendingRefSlot = null;
   }
 
   function getReferenceKeysForMode() {
-    if (state.kind === 'video') {
-      if (state.refMode === 'first_frame') return ['first'];
-      if (state.refMode === 'last_frame') return ['last'];
-      if (state.refMode === 'first_and_last') return ['first', 'last'];
-      if (state.refMode === 'character') return ['character'];
-      if (state.refMode === 'multi_ref') {
-        return ENGINE.getMultiRefSlots(state).filter(function (slot) { return slot.active; }).map(function (slot) {
-          return 'multi:' + slot.index;
-        });
-      }
+    if (state.refMode === 'first_frame') return ['first'];
+    if (state.refMode === 'last_frame') return ['last'];
+    if (state.refMode === 'first_and_last') return ['first', 'last'];
+    if (state.refMode === 'character') return ['character'];
+    if (state.refMode === 'multi_ref') {
+      return ENGINE.getMultiRefSlots(state).filter(function (slot) { return slot.active; })
+        .map(function (slot) { return 'multi:' + slot.id; });
     }
-    if (state.kind === 'image' && state.refMode === 'reference') return ['character'];
     return [];
   }
 
   function getReferenceDescriptors() {
     const descriptors = [];
-    if (state.kind === 'video') {
-      if (state.refMode === 'first_frame') {
-        descriptors.push({ key: 'first', title: '首帧', label: 'Picture 1', desc: '视频从这张图开始。' });
-      } else if (state.refMode === 'last_frame') {
-        descriptors.push({ key: 'last', title: '尾帧', label: 'Picture 1', desc: '视频结束于这张图。' });
-      } else if (state.refMode === 'first_and_last') {
-        descriptors.push({ key: 'first', title: '首帧', label: 'Picture 1', desc: '视频开头。' });
-        descriptors.push({ key: 'last', title: '尾帧', label: 'Picture 2', desc: '视频结尾。' });
-      } else if (state.refMode === 'character') {
-        descriptors.push({ key: 'character', title: '角色参考', label: 'Picture 1', desc: '保留五官和身材比例。' });
-      } else if (state.refMode === 'multi_ref') {
-        ENGINE.getMultiRefSlots(state).forEach(function (slot) {
-          descriptors.push({
-            key: 'multi:' + slot.index,
-            title: slot.roleInfo.name,
-            label: slot.active ? 'Picture ' + slot.pictureIndex : '未启用',
-            desc: slot.roleInfo.desc,
-            active: slot.active,
-            toggleIndex: slot.index
-          });
-        });
-      }
-    } else if (state.kind === 'image' && state.refMode === 'reference') {
+    if (state.refMode === 'first_frame') {
+      descriptors.push({ key: 'first', title: '首帧', label: 'Picture 1', desc: '视频从这张图开始。' });
+    } else if (state.refMode === 'last_frame') {
+      descriptors.push({ key: 'last', title: '尾帧', label: 'Picture 1', desc: '视频结束于这张图。' });
+    } else if (state.refMode === 'first_and_last') {
+      descriptors.push({ key: 'first', title: '首帧', label: 'Picture 1', desc: '视频开头。' });
+      descriptors.push({ key: 'last', title: '尾帧', label: 'Picture 2', desc: '视频结尾。' });
+    } else if (state.refMode === 'character') {
       descriptors.push({ key: 'character', title: '角色参考', label: 'Picture 1', desc: '保留五官和身材比例。' });
+    } else if (state.refMode === 'multi_ref') {
+      ENGINE.getMultiRefSlots(state).forEach(function (slot) {
+        descriptors.push({
+          key: 'multi:' + slot.id,
+          title: '参考图 ' + slot.pictureIndex,
+          label: 'Picture ' + slot.pictureIndex,
+          desc: slot.roleInfo.desc,
+          active: true,
+          multi: true,
+          slotId: slot.id,
+          role: slot.role,
+          removable: true
+        });
+      });
     }
     return descriptors;
   }
 
   function getReferenceModeHint() {
-    if (state.kind === 'video') {
-      if (state.refMode === 'first_frame') return '1 张 · 首帧';
-      if (state.refMode === 'last_frame') return '1 张 · 尾帧';
-      if (state.refMode === 'first_and_last') return '2 张 · 首帧 / 尾帧';
-      if (state.refMode === 'character') return '1 张 · 角色参考';
-      if (state.refMode === 'multi_ref') return 'H3 Ref2VA · 按角色启用';
-    }
-    if (state.kind === 'image' && state.refMode === 'reference') return '1 张 · 角色参考';
+    if (state.refMode === 'first_frame') return '1 张 · 首帧';
+    if (state.refMode === 'last_frame') return '1 张 · 尾帧';
+    if (state.refMode === 'first_and_last') return '2 张 · 首帧 / 尾帧';
+    if (state.refMode === 'character') return '1 张 · 角色参考';
+    if (state.refMode === 'multi_ref') return 'H3 Ref2VA · 可增删 1–' + ENGINE.MAX_MULTI_REF_IMAGES + ' 张';
     return '';
   }
 
@@ -535,10 +495,7 @@
   function handleReferenceFile(event) {
     const input = event.target;
     const file = input.files && input.files[0];
-    if (!file || !pendingRefSlot) {
-      input.value = '';
-      return;
-    }
+    if (!file || !pendingRefSlot) { input.value = ''; return; }
     if (!file.type || file.type.indexOf('image/') !== 0) {
       showToast('请选择图片文件');
       input.value = '';
@@ -548,25 +505,33 @@
     const key = pendingRefSlot;
     pendingRefSlot = null;
     clearRefImageByKey(key);
-    refImages[key] = {
-      url: window.URL.createObjectURL(file),
-      name: file.name
-    };
+    refImages[key] = { url: window.URL.createObjectURL(file), name: file.name };
     input.value = '';
     renderTarget();
     showToast('参考图已加载（仅在本机预览）');
   }
 
-  function toggleMultiRefSlot(index, active) {
-    const next = state.multiRefs.map(function (entry, entryIndex) {
-      return entryIndex === index ? Object.assign({}, entry, { active: active }) : entry;
-    });
-    if (!next.some(function (entry) { return entry.active; })) {
-      showToast('至少保留一个参考角色');
-      renderTarget();
+  function addMultiRefSlot() {
+    const added = ENGINE.addMultiRefImage(state);
+    if (!added) {
+      showToast('H3 最多支持 ' + ENGINE.MAX_MULTI_REF_IMAGES + ' 张参考图');
       return;
     }
-    state.multiRefs = next;
+    sync({ toast: '已增加参考图 ' + ENGINE.getMultiRefSlots(state).length });
+  }
+
+  function removeMultiRefSlot(slotId) {
+    const key = 'multi:' + slotId;
+    if (!ENGINE.removeMultiRefImage(state, slotId)) {
+      showToast('至少保留一张参考图');
+      return;
+    }
+    clearRefImageByKey(key);
+    sync({ toast: '已移除参考图' });
+  }
+
+  function setMultiRefRole(slotId, role) {
+    if (!ENGINE.setMultiRefImageRole(state, slotId, role)) return;
     sync();
   }
 
@@ -577,47 +542,50 @@
     group.hidden = descriptors.length === 0;
     $('referenceSlots').classList.toggle('is-multi', state.refMode === 'multi_ref');
     $('referenceImagesHint').textContent = getReferenceModeHint();
-    if (!descriptors.length) {
-      $('referenceSlots').innerHTML = '';
-      return;
-    }
+    if (!descriptors.length) { $('referenceSlots').innerHTML = ''; return; }
 
-    $('referenceSlots').innerHTML = descriptors.map(function (descriptor) {
+    const roleOptions = DATA.multiRefRoles;
+    const slotHtml = descriptors.map(function (descriptor) {
       const image = refImages[descriptor.key];
       const isActive = descriptor.active !== false;
       const label = descriptor.label || '';
-      const toggle = typeof descriptor.toggleIndex === 'number'
-        ? '<label class="switch" title="启用或停用这个参考角色">' +
-            '<input type="checkbox" data-ref-toggle="' + descriptor.toggleIndex + '" ' +
-            (isActive ? 'checked ' : '') + 'aria-label="启用 ' + esc(descriptor.title) + ' 参考">' +
-            '<span class="switch-track" aria-hidden="true"></span>' +
-          '</label>'
-        : '';
+      let headExtra = '';
+      if (descriptor.multi) {
+        const roleSelect = '<label class="ref-role-select" title="指定这张图提供的参考类型">' +
+          '<select data-ref-role="' + descriptor.slotId + '" aria-label="参考图 ' + descriptor.slotId + ' 的参考类型">' +
+          roleOptions.map(function (role) {
+            return '<option value="' + esc(role.id) + '"' + (role.id === descriptor.role ? ' selected' : '') + '>' + esc(role.name) + '</option>';
+          }).join('') + '</select></label>';
+        const removeBtn = descriptor.removable
+          ? '<button class="ref-slot-remove" type="button" data-ref-action="remove-slot" data-ref-slot="' +
+            descriptor.slotId + '" aria-label="移除参考图 ' + descriptor.slotId + '" title="移除这张参考图">×</button>'
+          : '';
+        headExtra = roleSelect + removeBtn;
+      }
       return '<div class="ref-slot ' + (isActive ? '' : 'is-inactive') + '" data-ref-key="' + esc(descriptor.key) + '">' +
-        '<div class="ref-slot-head">' +
-          '<div class="ref-slot-title"><strong>' + esc(descriptor.title) + '</strong>' +
-            (label ? '<span class="ref-slot-label">' + esc(label) + '</span>' : '') +
-          '</div>' +
-          toggle +
-        '</div>' +
+        '<div class="ref-slot-head"><div class="ref-slot-title"><strong>' + esc(descriptor.title) + '</strong>' +
+          (label ? '<span class="ref-slot-label">' + esc(label) + '</span>' : '') + '</div>' + headExtra + '</div>' +
         (descriptor.desc ? '<p class="ref-slot-desc">' + esc(descriptor.desc) + '</p>' : '') +
-        '<div class="ref-slot-body">' +
-          '<div class="ref-slot-thumb">' +
-            (image ? '<img src="' + esc(image.url) + '" alt="' + esc(descriptor.title) + ' 预览">' : '＋') +
-          '</div>' +
-          '<div class="ref-slot-meta">' +
-            '<strong>' + (image ? esc(image.name) : '尚未选择图片') + '</strong>' +
-            '<span>' + (image ? '仅本地预览' : '只在本机读取') + '</span>' +
-            '<div class="ref-slot-actions">' +
-              '<button class="btn btn-small btn-ghost" type="button" data-ref-action="upload" data-ref-key="' + esc(descriptor.key) + '">' +
-                (image ? '更换图片' : '选择图片') +
-              '</button>' +
-              (image ? '<button class="btn btn-small btn-ghost" type="button" data-ref-action="remove" data-ref-key="' + esc(descriptor.key) + '">移除</button>' : '') +
-            '</div>' +
-          '</div>' +
-        '</div>' +
-      '</div>';
+        '<div class="ref-slot-body"><div class="ref-slot-thumb">' +
+          (image ? '<img src="' + esc(image.url) + '" alt="' + esc(descriptor.title) + ' 预览">' : '＋') + '</div>' +
+          '<div class="ref-slot-meta"><strong>' + (image ? esc(image.name) : '尚未选择图片') + '</strong>' +
+          '<span>' + (image ? '仅本地预览' : '只在本机读取') + '</span><div class="ref-slot-actions">' +
+          '<button class="btn btn-small btn-ghost" type="button" data-ref-action="upload" data-ref-key="' + esc(descriptor.key) + '">' +
+          (image ? '更换图片' : '选择图片') + '</button>' +
+          (image && !descriptor.multi ? '<button class="btn btn-small btn-ghost" type="button" data-ref-action="remove" data-ref-key="' + esc(descriptor.key) + '">移除</button>' : '') +
+          '</div></div></div></div>';
     }).join('');
+
+    let addCard = '';
+    if (state.refMode === 'multi_ref') {
+      const full = descriptors.length >= ENGINE.MAX_MULTI_REF_IMAGES;
+      addCard = '<button class="ref-add-card" type="button" data-ref-action="add-slot"' + (full ? ' disabled' : '') + '>' +
+        '<span class="ref-add-plus" aria-hidden="true">＋</span>' +
+        '<span class="ref-add-text"><strong>' + (full ? '已达上限' : '增加参考图') + '</strong>' +
+        '<small>' + descriptors.length + ' / ' + ENGINE.MAX_MULTI_REF_IMAGES + ' 张' + (full ? ' · H3 上限' : ' · 点击添加') + '</small></span>' +
+        '</button>';
+    }
+    $('referenceSlots').innerHTML = slotHtml + addCard;
   }
 
   function getReferenceCoverageText() {
@@ -627,69 +595,133 @@
     return '已选参考图 ' + loaded + ' / ' + keys.length + ' 张。';
   }
 
-  /* ---------------------------------------------------------------- */
-  /* render: target                                                   */
-  /* ---------------------------------------------------------------- */
+  /* ---------------------- visual recognition ----------------------- */
+
+  function blobUrlToDataUrl(url) {
+    return fetch(url).then(function (response) { return response.blob(); }).then(function (blob) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function () { resolve(reader.result); };
+        reader.onerror = function () { reject(new Error('参考图读取失败')); };
+        reader.readAsDataURL(blob);
+      });
+    });
+  }
+
+  function collectReferenceImages() {
+    const keys = getReferenceKeysForMode();
+    const loaded = keys.map(function (key) { return refImages[key]; }).filter(Boolean);
+    if (!loaded.length) return Promise.resolve([]);
+    // H3 vision: keep it light - cap at 3 images to limit payload.
+    return Promise.all(loaded.slice(0, 3).map(function (image) {
+      return blobUrlToDataUrl(image.url).then(function (dataUrl) { return { dataUrl: dataUrl }; });
+    }));
+  }
+
+  function shotCountForRecognition() {
+    const template = ENGINE.getStoryboardTemplate(state.storyboard.templateId);
+    if (template && template.single) return 1;
+    return Math.max(2, Math.min(ENGINE.maxShots(state.duration), Number(state.storyboard.shotCount) || 3));
+  }
+
+  function recognitionStatusText() {
+    const rec = state.visualRecognition || {};
+    if (rec.status === 'ok') {
+      const source = rec.source === 'vision' ? '按参考图识别' : (rec.source === 'text-fallback' ? '图片识别不可用，已按文字推断' : '按文字推断');
+      return '✓ ' + source;
+    }
+    if (rec.status === 'failed') return '识别失败 · 请用下方「手动调整」';
+    return '尚未识别';
+  }
+
+  function renderRecognitionPanel() {
+    const panel = $('visualRecognitionPanel');
+    if (!panel) return;
+    const rec = state.visualRecognition || {};
+    panel.classList.toggle('is-ok', rec.status === 'ok');
+    panel.classList.toggle('is-failed', rec.status === 'failed');
+    $('recognitionStatus').textContent = recognitionStatusText();
+    $('recognitionNote').textContent = rec.status === 'failed' && rec.error
+      ? rec.error + '。可手动调整，或配置支持视觉的模型后重试。'
+      : '有参考图时按图识别，无图时按舞种/场景推断；自动填好参考帧景别、姿态、主景别、起始姿态和分镜景别，并把服装、发型、妆容、场景、灯光、色调写入「自定义」。';
+    const btn = $('recognizeBtn');
+    if (btn) btn.textContent = rec.status === 'ok' ? '↻ 重新识别' : '✦ 识别景别与姿态';
+
+    function label(dataKey, id, fallback) {
+      const item = (DATA[dataKey] || []).find(function (entry) { return entry.id === id; });
+      return item ? item.name : (fallback || '—');
+    }
+    if (rec.status === 'ok' && rec.values) {
+      const shots = Array.isArray(state.storyboard.shots) ? state.storyboard.shots : [];
+      const lookChips = LOOK_CUSTOM_FIELDS.map(function (field) {
+        const text = state[field.textKey] || '';
+        if (state[field.idKey] !== 'custom' || !text) return '';
+        const shown = text.length > 24 ? text.slice(0, 24) + '…' : text;
+        return '<span class="rec-chip" title="' + esc(text) + '"><b>' + esc(field.label) + '</b>' +
+          '<span class="rec-chip-text">' + esc(shown) + '</span></span>';
+      }).join('');
+      $('recognitionValues').innerHTML =
+        '<span class="rec-chip"><b>参考帧景别</b>' + esc(label('framings', state.refFraming)) + '</span>' +
+        '<span class="rec-chip"><b>首帧姿态</b>' + esc(label('refPostures', state.refPosture)) + '</span>' +
+        '<span class="rec-chip"><b>主景别</b>' + esc(label('framings', state.framing)) + '</span>' +
+        '<span class="rec-chip"><b>起始姿态</b>' + esc(label('startPoses', state.startPoseId)) + '</span>' +
+        '<span class="rec-chip"><b>分镜景别</b>' + esc(shots.map(function (shot) { return label('framings', shot.framing); }).join(' / ')) + '</span>' +
+        lookChips;
+    } else {
+      $('recognitionValues').innerHTML = '<span class="rec-empty">未识别时使用默认景别与姿态（全身 / 站姿 / 正面站定），造型与场景沿用当前选项。</span>';
+    }
+
+    const setAuto = function (id, text) { if ($(id)) $(id).textContent = text; };
+    setAuto('refFramingAuto', label('framings', state.refFraming));
+    setAuto('refPostureAuto', label('refPostures', state.refPosture));
+    setAuto('framingAuto', label('framings', state.framing) + '（可见范围 ' + ENGINE.getFraming(ENGINE.getEffectiveFraming(state)).name + '）');
+    setAuto('startPoseAuto', label('startPoses', state.startPoseId));
+  }
+
+  let recognizing = false;
+  function runRecognition() {
+    if (recognizing) return;
+    const rec = state.visualRecognition || (state.visualRecognition = {});
+    rec.status = 'running';
+    renderRecognitionPanel();
+    recognizing = true;
+    collectReferenceImages().then(function (images) {
+      if (!window.VisualRecognizer) throw new Error('识别模块未加载');
+      return window.VisualRecognizer.recognize(state, images, shotCountForRecognition()).then(function (result) {
+        state = ENGINE.applyVisualRecognition(state, Object.assign({ mode: images.length ? 'image' : 'text' }, result));
+        sync({ toast: result.source === 'vision' ? '已按参考图识别景别、姿态与造型' : '已按文字推断景别、姿态与造型' });
+      });
+    }).catch(function (error) {
+      state.visualRecognition = {
+        status: 'failed',
+        source: '',
+        mode: '',
+        error: (error && error.message ? error.message : String(error)).slice(0, 180),
+        values: null,
+        at: Date.now()
+      };
+      sync();
+      document.querySelectorAll('.manual-detail').forEach(function (detail) { detail.open = true; });
+      showToast('识别失败，请手动调整');
+    }).then(function () { recognizing = false; });
+  }
+
+  /* ---------------------- render steps ---------------------------- */
 
   function renderTarget() {
     const platform = ENGINE.getPlatform(state.platformId);
-    const platformList = DATA.platforms.filter(function (item) { return item.kind === state.kind; });
-    const frameMode = state.kind === 'video' && ENGINE.locksVisuals(state);
+    const frameMode = ENGINE.locksVisuals(state);
+    $('modelHint').textContent = '5–15 秒 · 9:16 / 16:9 / 1:1 · ' + platform.note;
 
-    renderChoiceGrid($('kindGrid'), DATA.kinds, {
-      isSelected: function (item) { return item.id === state.kind; },
-      onSelect: setKind,
-      getSub: function (item) { return item.en; },
-      getSwatch: function (item) {
-        return item.id === 'video'
-          ? 'linear-gradient(135deg,#ff3d81,#6d2bff)'
-          : 'linear-gradient(135deg,#f6c56b,#ff7a59)';
-      },
-      getDesc: function (item) { return item.desc; }
-    });
-
-    renderChoiceGrid($('platformGrid'), platformList, {
-      isSelected: function (item) { return item.id === state.platformId; },
-      onSelect: setPlatform,
-      getSub: function () { return ''; },
-      getBadges: function (item) {
-        const tags = [
-          { text: item.recommendedLang === 'zh' ? '中文优先' : '英文优先', className: 'tag-accent' }
-        ];
-        if (item.audio) tags.push({ text: '音频', className: '' });
-        if (item.refModes.indexOf('first_and_last') !== -1 || item.refModes.indexOf('multi_ref') !== -1) {
-          tags.push({ text: '多模式', className: 'tag-warn' });
-        } else if (item.refModes.indexOf('first_frame') !== -1) {
-          tags.push({ text: '首帧', className: '' });
-        }
-        return tags;
-      }
-    });
-
-    const kindLabel = state.kind === 'video' ? '视频' : '图片';
-    $('platformHint').textContent = kindLabel + '平台 · 推荐' +
-      (platform.recommendedLang === 'zh' ? '中文' : '英文') +
-      (platform.audio ? ' · 支持音频' : ' · 无音频');
-    $('platformNote').textContent = platform.desc + ' ' + platform.note;
-
-    $('durationGroup').hidden = state.kind !== 'video';
-    if (state.kind === 'video') {
-      renderPills($('durationGrid'), platform.durations.map(function (duration) {
-        return { value: duration, label: duration + ' 秒' };
-      }), state.duration, function (value) {
-        setSimple('duration', Number(value));
-      });
-    }
+    renderPills($('durationGrid'), platform.durations.map(function (duration) {
+      return { value: duration, label: duration + ' 秒' };
+    }), state.duration, function (value) { setSimple('duration', Number(value)); });
 
     renderPills($('aspectGrid'), platform.aspects.map(function (aspect) {
       return { value: aspect, label: aspect };
-    }), state.aspect, function (value) {
-      setSimple('aspect', value);
-    });
+    }), state.aspect, function (value) { setSimple('aspect', value); });
 
-    const refModes = DATA.refModes.filter(function (mode) {
-      return platform.refModes.indexOf(mode.id) !== -1;
-    });
+    const refModes = DATA.refModes.filter(function (mode) { return platform.refModes.indexOf(mode.id) !== -1; });
     renderChoiceGrid($('refModeGrid'), refModes, {
       isSelected: function (item) { return item.id === state.refMode; },
       onSelect: setRefMode,
@@ -699,27 +731,17 @@
 
     const refMode = ENGINE.getRefMode(state.refMode);
     let refNote = refMode ? refMode.desc : '';
-    if (state.refMode === 'first_frame') {
-      refNote += ' 首帧模式会锁定造型、场景、光线和构图；动作仍可编排。';
-    } else if (state.refMode === 'last_frame') {
-      refNote += ' 尾帧模式锁定结尾的外观、场景、光线和构图；前面的动作从选定起始姿态向它收敛。';
-    } else if (state.refMode === 'first_and_last') {
-      refNote += ' 首尾帧模式用两张图固定开头和结尾；外观、场景和构图从两张图继承，中间动作由动作链补全。';
-    } else if (state.refMode === 'character') {
-      refNote += ' 只继承五官和身材比例；造型、场景和动作按你的选择。';
-    } else if (state.refMode === 'reference') {
-      refNote += ' 只继承五官和身材比例；姿势、服装和场景按你的选择。';
-    } else if (state.refMode === 'multi_ref') {
-      refNote += ' 多参考图按角色引用；人物参考只覆盖脸与身材比例，服装或场景参考覆盖对应选择，未指定角色仍使用下方造型与舞台。';
-    } else {
-      refNote += ' 完全按你的选择生成。';
-    }
+    if (state.refMode === 'first_frame') refNote += ' 首帧模式会锁定造型、场景、光线和构图；动作仍可编排。';
+    else if (state.refMode === 'last_frame') refNote += ' 尾帧模式锁定结尾的外观、场景、光线和构图。';
+    else if (state.refMode === 'first_and_last') refNote += ' 两张图固定开头和结尾，中间动作由分镜补全。';
+    else if (state.refMode === 'character') refNote += ' 只继承五官和身材比例；造型、场景和动作按你的选择。';
+    else if (state.refMode === 'multi_ref') refNote += ' 默认一张，点「＋」最多可加至 ' + ENGINE.MAX_MULTI_REF_IMAGES + ' 张；每张可指定参考类型，按 Picture 顺序引用。';
+    else refNote += ' 完全按你的选择生成。';
     const coverage = getReferenceCoverageText();
     if (coverage) refNote += ' ' + coverage;
     $('refModeNote').textContent = refNote;
 
     $('firstFrameFields').hidden = !frameMode;
-    $('firstFrameFields').classList.toggle('is-single', state.refMode === 'last_frame');
     if (frameMode) {
       $('refFramingLabel').textContent = state.refMode === 'last_frame' ? '尾帧景别' : '首帧景别';
       $('refFramingNote').textContent = state.refMode === 'last_frame'
@@ -733,11 +755,8 @@
         getSwatch: function (item) { return item.color; },
         getDesc: function (item) { return item.desc; }
       });
-
       $('refPostureGroup').hidden = !ENGINE.usesRefPosture(state);
       if (ENGINE.usesRefPosture(state)) {
-        $('refPostureLabel').textContent = '首帧姿态';
-        $('refPostureNote').textContent = '首帧坐姿只安排坐姿动作。';
         renderChoiceGrid($('refPostureGrid'), DATA.refPostures, {
           isSelected: function (item) { return item.id === state.refPosture; },
           onSelect: function (id) { setSimple('refPosture', id); },
@@ -747,28 +766,23 @@
     }
 
     renderReferenceSlots();
-    $('audioToggleRow').hidden = !(state.kind === 'video' && platform.audio);
+    $('audioToggleRow').hidden = false;
     $('includeAudio').checked = Boolean(state.includeAudio);
   }
-
-  /* ---------------------------------------------------------------- */
-  /* render: mood                                                     */
-  /* ---------------------------------------------------------------- */
 
   function renderMood() {
     renderChoiceGrid($('genreGrid'), DATA.genres, {
       isSelected: function (item) { return item.id === state.genreId; },
       onSelect: setGenre,
       getStatus: function (item) {
-        if (item.id === 'chair' && state.kind === 'video' && ENGINE.usesRefPosture(state) && state.refPosture !== 'seated') {
+        if (item.id === 'chair' && ENGINE.usesRefPosture(state) && state.refPosture !== 'seated') {
           return { ok: false, reason: '首帧需为坐姿' };
         }
         return { ok: true, reason: '' };
       },
       getSwatch: function (item) { return item.color; },
       getBadges: function (item) {
-        const tags = [{ text: '建议辣度 ' + item.heatHint, className: 'tag-accent' }];
-        if (state.kind === 'video') tags.push({ text: item.bpm + ' BPM', className: '' });
+        const tags = [{ text: '建议辣度 ' + item.heatHint, className: 'tag-accent' }, { text: item.bpm + ' BPM', className: '' }];
         return tags;
       }
     });
@@ -778,128 +792,54 @@
       onSelect: function (id) { setSimple('heat', Number(id)); },
       getSub: function (item) { return item.nameEn; },
       getSwatch: function (item) { return item.color; },
-      getBadges: function (item) {
-        return [{ text: '辣度 ' + item.id, className: 'tag-accent' }];
-      }
+      getBadges: function (item) { return [{ text: '辣度 ' + item.id, className: 'tag-accent' }]; }
     });
 
     renderChoiceGrid($('expressionGrid'), DATA.expressions, {
       isSelected: function (item) { return item.id === state.expressionId; },
       onSelect: function (id) { setSimple('expressionId', id); },
       getSub: function (item) { return item.nameEn; },
-      getBadges: function (item) {
-        return item.id === 'auto' ? [{ text: '跟随辣度', className: 'tag-muted' }] : [];
-      }
+      getBadges: function (item) { return item.id === 'auto' ? [{ text: '跟随辣度', className: 'tag-muted' }] : []; }
     });
 
-    $('bpmGroup').hidden = state.kind !== 'video';
-    if (state.kind === 'video') {
-      const values = BPM_OPTIONS.concat([Number(state.bpm)]).filter(function (value, index, array) {
-        return array.indexOf(value) === index;
-      }).sort(function (a, b) { return a - b; });
-      populateSelect($('bpmSelect'), values.map(function (value) {
-        return { value: value, label: value + ' BPM' };
-      }), state.bpm);
-    }
+    const values = BPM_OPTIONS.concat([Number(state.bpm)]).filter(function (value, index, array) {
+      return array.indexOf(value) === index;
+    }).sort(function (a, b) { return a - b; });
+    populateSelect($('bpmSelect'), values.map(function (value) { return { value: value, label: value + ' BPM' }; }), state.bpm);
   }
-
-  /* ---------------------------------------------------------------- */
-  /* render: look                                                     */
-  /* ---------------------------------------------------------------- */
 
   function renderLook() {
     const locked = ENGINE.locksVisuals(state);
     $('lookLock').hidden = !locked;
-    const lockStatus = function () {
-      return locked ? { ok: false, reason: '参考帧模式继承参考图' } : { ok: true, reason: '' };
-    };
-
-    renderChoiceGrid($('outfitGrid'), DATA.outfits, {
-      isSelected: function (item) { return item.id === state.outfitId; },
-      onSelect: function (id) { setSimple('outfitId', id); },
-      getStatus: lockStatus,
-      getSwatch: function (item) { return item.swatch; }
-    });
-
-    renderChoiceGrid($('hairGrid'), DATA.hairstyles, {
-      isSelected: function (item) { return item.id === state.hairId; },
-      onSelect: function (id) { setSimple('hairId', id); },
-      getStatus: lockStatus
-    });
-
-    renderChoiceGrid($('makeupGrid'), DATA.makeups, {
-      isSelected: function (item) { return item.id === state.makeupId; },
-      onSelect: function (id) { setSimple('makeupId', id); },
-      getStatus: lockStatus
+    LOOK_CUSTOM_FIELDS.slice(0, 3).forEach(function (field) {
+      renderCustomizableGrid(field, locked);
     });
   }
-
-  /* ---------------------------------------------------------------- */
-  /* render: stage                                                    */
-  /* ---------------------------------------------------------------- */
 
   function renderStage() {
     const locked = ENGINE.locksVisuals(state);
     $('stageLock').hidden = !locked;
-    const lockStatus = function () {
-      return locked ? { ok: false, reason: '参考帧模式继承参考图' } : { ok: true, reason: '' };
-    };
-
-    renderChoiceGrid($('sceneGrid'), DATA.scenes, {
-      isSelected: function (item) { return item.id === state.sceneId; },
-      onSelect: function (id) { setSimple('sceneId', id); },
-      getStatus: lockStatus,
-      getSwatch: function (item) { return item.swatch; }
-    });
-
-    renderChoiceGrid($('lightingGrid'), DATA.lightings, {
-      isSelected: function (item) { return item.id === state.lightingId; },
-      onSelect: function (id) { setSimple('lightingId', id); },
-      getStatus: lockStatus,
-      getSwatch: function (item) { return item.swatch; }
-    });
-
-    renderChoiceGrid($('colorGrid'), DATA.colors, {
-      isSelected: function (item) { return item.id === state.colorId; },
-      onSelect: function (id) { setSimple('colorId', id); },
-      getStatus: lockStatus,
-      getSwatch: function (item) { return item.swatch; }
+    LOOK_CUSTOM_FIELDS.slice(3).forEach(function (field) {
+      renderCustomizableGrid(field, locked);
     });
   }
 
-  /* ---------------------------------------------------------------- */
-  /* render: camera                                                   */
-  /* ---------------------------------------------------------------- */
-
   function renderCamera() {
     const frameLocked = ENGINE.locksVisuals(state);
+    $('cameraLock').hidden = !frameLocked;
     const lockedStatus = function () {
       return frameLocked ? { ok: false, reason: '参考帧模式继承参考图' } : { ok: true, reason: '' };
     };
-
-    $('cameraLock').hidden = !frameLocked;
-
     renderChoiceGrid($('framingGrid'), DATA.framings, {
       isSelected: function (item) { return item.id === state.framing; },
       onSelect: function (id) { setSimple('framing', id); },
       getStatus: lockedStatus,
       getSwatch: function (item) { return item.color; }
     });
-
     const framing = ENGINE.getFraming(ENGINE.getEffectiveFraming(state));
-    if (frameLocked) {
-      if (state.refMode === 'first_frame') {
-        $('framingNote').textContent = '首帧模式：景别继承参考图（' + framing.name + '）。';
-      } else if (state.refMode === 'last_frame') {
-        $('framingNote').textContent = '尾帧模式：最终景别落到参考图（' + framing.name + '）。';
-      } else {
-        $('framingNote').textContent = '首尾帧模式：按首帧景别（' + framing.name + '）过滤动作，最终落到第二张图。';
-      }
-    } else if (state.kind === 'video') {
-      $('framingNote').textContent = '当前景别下，动作库会自动禁用不可见动作。';
-    } else {
-      $('framingNote').textContent = '静态写真按所选景别取景；与景别冲突的姿势会被禁用。';
-    }
+    $('framingNote').textContent = frameLocked
+      ? '参考帧模式：主景别继承参考图（' + framing.name + '）；分镜中仍可切换镜头景别。'
+      : '当前景别下，动作库会自动禁用不可见动作。';
 
     renderChoiceGrid($('angleGrid'), DATA.angles, {
       isSelected: function (item) { return item.id === state.angleId; },
@@ -907,246 +847,240 @@
       getStatus: lockedStatus
     });
 
-    $('cameraMoveGroup').hidden = state.kind !== 'video';
-    if (state.kind === 'video') {
-      renderChoiceGrid($('cameraGrid'), DATA.cameras, {
-        isSelected: function (item) { return item.id === state.cameraId; },
-        onSelect: function (id) { setSimple('cameraId', id); },
-        getStatus: function (item) {
-          return ENGINE.getCameraStatus(item, state);
-        }
-      });
-      $('cameraNote').textContent = frameLocked
-        ? '参考帧模式只允许改运镜，构图、角度和焦段继承参考图。'
-        : '只选一个运镜；当前景别不支持的运动会置灰。';
-    }
+    renderChoiceGrid($('cameraGrid'), DATA.cameras, {
+      isSelected: function (item) { return item.id === state.cameraId; },
+      onSelect: function (id) { setSimple('cameraId', id); },
+      getStatus: function (item) { return ENGINE.getCameraStatus(item, state); }
+    });
+    $('cameraNote').textContent = frameLocked
+      ? '参考帧模式只允许改运镜，构图、角度和焦段继承参考图。'
+      : '只选一个主运镜；当前景别不支持的运动会置灰。';
 
     populateSelect($('lensSelect'), DATA.lenses.map(function (item) {
       return { value: item.id, label: item.name + (item.nameEn && item.id !== 'auto' ? ' · ' + item.nameEn : '') };
     }), state.lensId);
     $('lensSelect').disabled = frameLocked;
-
-    $('dofGroup').hidden = state.kind !== 'image';
-    if (state.kind === 'image') {
-      populateSelect($('dofSelect'), DATA.dofs.map(function (item) {
-        return { value: item.id, label: item.name + (item.nameEn && item.id !== 'auto' ? ' · ' + item.nameEn : '') };
-      }), state.dofId);
-    }
-  }
-
-  /* ---------------------------------------------------------------- */
-  /* render: action                                                   */
-  /* ---------------------------------------------------------------- */
-
-  function nearestPlatformDuration(preset) {
-    const platform = ENGINE.getPlatform(state.platformId);
-    if (!platform || !platform.durations.length) return preset.duration;
-    return platform.durations.reduce(function (best, value) {
-      if (best === null) return value;
-      return Math.abs(value - preset.duration) < Math.abs(best - preset.duration) ? value : best;
-    }, null);
   }
 
   function isPresetActive(preset) {
     if (state.genreId !== preset.genreId) return false;
-    if (Number(state.duration) !== Number(nearestPlatformDuration(preset))) return false;
+    if (Number(state.duration) !== Number(preset.duration)) return false;
     if (Number(state.bpm) !== Number(preset.bpm)) return false;
     const current = state.moves.slice().sort();
     const presetMoves = preset.moves.slice().sort();
-    return current.length === presetMoves.length &&
-      current.every(function (id, index) { return id === presetMoves[index]; });
+    return current.length === presetMoves.length && current.every(function (id, i) { return id === presetMoves[i]; });
   }
 
   function renderAction() {
-    const video = state.kind === 'video';
-    $('videoAction').hidden = !video;
-    $('imageAction').hidden = video;
+    const framing = ENGINE.getFraming(ENGINE.getEffectiveFraming(state));
+    const genre = ENGINE.getGenre(state.genreId);
+    const max = ENGINE.maxMoves(state.duration);
+    const recommended = new Set(ENGINE.getMoveRecommendationIds(state));
+    const noStartPose = !ENGINE.usesStartPose(state);
 
-    if (video) {
-      const noStartPose = !ENGINE.usesStartPose(state);
-      const genre = ENGINE.getGenre(state.genreId);
-      const framing = ENGINE.getFraming(ENGINE.getEffectiveFraming(state));
-      const max = ENGINE.maxMoves(state.duration);
-      const recommended = new Set(ENGINE.getMoveRecommendationIds(state));
-
-      renderChoiceGrid($('presetGrid'), DATA.presets, {
-        isSelected: isPresetActive,
-        onSelect: applyPreset,
-        getSub: function (item) { return item.nameEn; },
-        getStatus: function (item) { return ENGINE.getPresetStatus(item, state); },
-        getBadges: function (item) {
-          const info = ENGINE.getPresetInfo(item, state);
-          const genreInfo = ENGINE.getGenre(item.genreId);
-          return [
-            { text: genreInfo ? genreInfo.name : '—', className: 'tag-accent' },
-            { text: item.duration + 's', className: '' },
-            { text: ENGINE.getFraming(info.framing).name, className: '' }
-          ];
-        }
-      });
-
-      $('startPoseGroup').hidden = noStartPose;
-      $('firstFramePoseNote').hidden = !noStartPose;
-      if (noStartPose) {
-        $('firstFramePoseNote').textContent = state.refMode === 'first_and_last'
-          ? '首尾帧模式从第一张参考图的姿势开始，最终落到第二张图；不需要另选起始姿态。'
-          : '首帧模式从参考图中的当前姿势开始，不需要另选起始姿态。';
+    renderChoiceGrid($('presetGrid'), DATA.presets, {
+      isSelected: isPresetActive,
+      onSelect: applyPreset,
+      getSub: function (item) { return item.nameEn; },
+      getStatus: function (item) { return ENGINE.getPresetStatus(item, state); },
+      getBadges: function (item) {
+        const info = ENGINE.getPresetInfo(item, state);
+        const genreInfo = ENGINE.getGenre(item.genreId);
+        return [
+          { text: genreInfo ? genreInfo.name : '—', className: 'tag-accent' },
+          { text: item.duration + 's', className: '' },
+          { text: ENGINE.getFraming(info.framing).name, className: '' }
+        ];
       }
-      if (!noStartPose) {
-        renderChoiceGrid($('startPoseGrid'), DATA.startPoses, {
-          isSelected: function (item) { return item.id === state.startPoseId; },
-          onSelect: function (id) { setSimple('startPoseId', id); },
-          getStatus: function (item) { return ENGINE.getStartPoseStatus(item, state); },
-          getBadges: function (item) {
-            const tags = [{ text: NEED_LABEL[item.need] || item.need, className: 'tag-muted' }];
-            if (item.chair) tags.push({ text: '椅子舞', className: 'tag-warn' });
-            return tags;
-          }
-        });
-      }
+    });
 
-      $('moveHint').textContent = '可见范围：' + framing.name + ' · 推荐：' + (genre ? genre.name : '—');
-      renderChoiceGrid($('moveGrid'), DATA.moves, {
-        isSelected: function (item) { return state.moves.indexOf(item.id) !== -1; },
-        onSelect: setMove,
-        getStatus: function (item) { return ENGINE.getMoveStatus(item, state); },
-        getSwatch: function (item) { return REGION_SWATCH[item.region] || ''; },
-        getBadges: function (item) {
-          const tags = [];
-          if (recommended.has(item.id)) tags.push({ text: '推荐', className: 'tag-accent' });
-          tags.push({ text: DATA.regions[item.region] || item.region, className: 'tag-muted' });
-          tags.push({ text: '难度 ' + '●'.repeat(item.diff) + '○'.repeat(Math.max(0, 3 - item.diff)), className: '' });
-          if (item.chair) tags.push({ text: '需椅子', className: 'tag-warn' });
-          return tags;
-        }
-      });
-
-      $('moveCount').textContent = '已选 ' + state.moves.length + ' / ' + max;
-      $('moveLimitNote').textContent = '最多 ' + max + ' 个动作，按时间码顺序执行。';
-      $('recommendMovesBtn').disabled = false;
-      $('finalHoldRow').hidden = false;
-      $('finalHold').checked = Boolean(state.finalHold);
-    } else {
-      renderChoiceGrid($('poseGrid'), DATA.poses, {
-        isSelected: function (item) { return item.id === state.poseId; },
-        onSelect: function (id) { setSimple('poseId', id); },
-        getStatus: function (item) { return ENGINE.getPoseStatus(item, state); },
+    $('startPoseGroup').hidden = noStartPose;
+    $('firstFramePoseNote').hidden = !noStartPose;
+    if (noStartPose) {
+      $('firstFramePoseNote').textContent = state.refMode === 'first_and_last'
+        ? '首尾帧模式从第一张参考图的姿势开始，最终落到第二张图。'
+        : '首帧模式从参考图中的当前姿势开始。';
+    }
+    if (!noStartPose) {
+      renderChoiceGrid($('startPoseGrid'), DATA.startPoses, {
+        isSelected: function (item) { return item.id === state.startPoseId; },
+        onSelect: function (id) { setSimple('startPoseId', id); },
+        getStatus: function (item) { return ENGINE.getStartPoseStatus(item, state); },
         getBadges: function (item) {
           const tags = [{ text: NEED_LABEL[item.need] || item.need, className: 'tag-muted' }];
-          (item.props || []).forEach(function (prop) {
-            tags.push({ text: PROP_LABEL[prop] || prop, className: 'tag-warn' });
-          });
+          if (item.chair) tags.push({ text: '椅子舞', className: 'tag-warn' });
           return tags;
         }
       });
     }
+
+    $('moveHint').textContent = '可见范围：' + framing.name + ' · 推荐：' + (genre ? genre.name : '—');
+    renderChoiceGrid($('moveGrid'), DATA.moves, {
+      isSelected: function (item) { return state.moves.indexOf(item.id) !== -1; },
+      onSelect: setMove,
+      getStatus: function (item) { return ENGINE.getMoveStatus(item, state); },
+      getSwatch: function (item) { return REGION_SWATCH[item.region] || ''; },
+      getBadges: function (item) {
+        const tags = [];
+        if (recommended.has(item.id)) tags.push({ text: '推荐', className: 'tag-accent' });
+        tags.push({ text: DATA.regions[item.region] || item.region, className: 'tag-muted' });
+        tags.push({ text: '难度 ' + '●'.repeat(item.diff) + '○'.repeat(Math.max(0, 3 - item.diff)), className: '' });
+        if (item.chair) tags.push({ text: '需椅子', className: 'tag-warn' });
+        return tags;
+      }
+    });
+    $('moveCount').textContent = '已选 ' + state.moves.length + ' / ' + max;
+    $('moveLimitNote').textContent = '最多 ' + max + ' 个动作；分镜步骤会把它们排进各镜头。';
+    $('finalHold').checked = Boolean(state.finalHold);
   }
 
-  /* ---------------------------------------------------------------- */
-  /* render: sidebar + result                                         */
-  /* ---------------------------------------------------------------- */
+  function renderStoryboard() {
+    const template = ENGINE.getStoryboardTemplate(state.storyboard.templateId);
+    $('storyboardHint').textContent = template.desc + ' H3 单段建议 5–15 秒；时间码是切点，不是动作时长。';
+    renderChoiceGrid($('storyboardTemplateGrid'), ENGINE.getStoryboardTemplates(), {
+      isSelected: function (item) { return item.id === state.storyboard.templateId; },
+      onSelect: setTemplate,
+      getSub: function (item) { return item.nameEn; },
+      getDesc: function (item) { return item.desc; },
+      getBadges: function (item) { return [{ text: item.badge, className: 'tag-accent' }]; }
+    });
 
-  function summaryRows() {
-    return ENGINE.getSummary(state);
+    $('storyboardCountRow').hidden = Boolean(template.single);
+    if (!template.single) {
+      const options = [];
+      for (let i = 2; i <= ENGINE.maxShots(state.duration); i += 1) options.push({ value: i, label: i + ' 镜' });
+      renderPills($('storyboardCountGrid'), options, state.storyboard.shotCount, setShotCount);
+    }
+
+    const result = ENGINE.generate(state);
+    const plan = result.storyboard.plan;
+    const warnings = result.storyboard.warnings;
+    const warningBox = $('storyboardWarnings');
+    warningBox.hidden = warnings.length === 0;
+    warningBox.innerHTML = warnings.map(function (warning) {
+      return '<p>⚠ ' + esc(warning) + '</p>';
+    }).join('');
+
+    $('shotList').innerHTML = plan.map(function (item) {
+      const shot = item.shot;
+      const cameras = DATA.cameras.filter(function (camera) { return camera.allowed.indexOf(shot.framing) !== -1; });
+      const moveOptions = ['<option value="">保持姿态 / 镜头揭示</option>'].concat(state.moves.map(function (id) {
+        const move = ENGINE.getMove(id);
+        return '<option value="' + esc(id) + '"' + (id === shot.moveId ? ' selected' : '') + '>' + esc(move.name) + '</option>';
+      })).join('');
+      const transitionOptions = ENGINE.getTransitions().map(function (transition) {
+        return '<option value="' + esc(transition.id) + '"' + (transition.id === shot.transition ? ' selected' : '') +
+          (item.index === 0 ? ' disabled' : '') + '>' + esc(transition.name) + '</option>';
+      }).join('');
+      const positionOptions = ENGINE.getPositions().map(function (position) {
+        return '<option value="' + esc(position.id) + '"' + (position.id === shot.position ? ' selected' : '') + '>' + esc(position.name) + '</option>';
+      }).join('');
+      const framingOptions = DATA.framings.map(function (framing) {
+        return '<option value="' + esc(framing.id) + '"' + (framing.id === shot.framing ? ' selected' : '') + '>' + esc(framing.name) + '</option>';
+      }).join('');
+      const cameraOptions = cameras.map(function (camera) {
+        return '<option value="' + esc(camera.id) + '"' + (camera.id === shot.cameraId ? ' selected' : '') + '>' + esc(camera.name) + '</option>';
+      }).join('');
+
+      return '<div class="shot-card" data-shot-index="' + item.index + '">' +
+        '<div class="shot-card-head"><span class="shot-no">SHOT ' + String(item.number).padStart(2, '0') + '</span>' +
+          '<span class="shot-role">' + esc(item.role) + '</span>' +
+          '<span class="shot-range">' + esc(item.range) + (item.index === 0 ? ' · 开场' : ' · ' + esc(item.timeCode) + ' 切入') + '</span></div>' +
+        '<div class="shot-grid">' +
+          '<div class="shot-field shot-auto-field"><span>景别 · AI 识别</span><b class="shot-auto-value">' + esc(item.framing.name) + '</b>' +
+            '<details class="manual-detail"><summary>手动调整</summary><select data-shot-field="framing" data-shot-index="' + item.index + '">' + framingOptions + '</select></details></div>' +
+          '<label class="shot-field"><span>运镜</span><select data-shot-field="cameraId" data-shot-index="' + item.index + '">' + cameraOptions + '</select></label>' +
+          '<label class="shot-field"><span>站位</span><select data-shot-field="position" data-shot-index="' + item.index + '">' + positionOptions + '</select></label>' +
+          '<label class="shot-field"><span>动作</span><select data-shot-field="moveId" data-shot-index="' + item.index + '">' + moveOptions + '</select></label>' +
+          '<label class="shot-field shot-field-wide"><span>转场</span><select data-shot-field="transition" data-shot-index="' + item.index + '"' + (item.index === 0 ? ' disabled' : '') + '>' + transitionOptions + '</select></label>' +
+        '</div>' +
+        '<div class="shot-text-grid">' +
+          '<label class="shot-field"><span>画面重点（可选）</span><input type="text" data-shot-field="focus" data-shot-index="' + item.index + '" value="' + esc(shot.focus) + '" placeholder="例：发丝掠过肩头，眼神落在镜头上"></label>' +
+          '<label class="shot-field"><span>交接状态（可选）</span><input type="text" data-shot-field="handoff" data-shot-index="' + item.index + '" value="' + esc(shot.handoff) + '" placeholder="例：她背对镜头，右手仍搭在栏杆上"></label>' +
+        '</div>' +
+        (shot.extraMoveIds && shot.extraMoveIds.length ? '<p class="shot-extra">多出的动作会并入本镜：' +
+          esc(shot.extraMoveIds.map(function (id) { return ENGINE.getMove(id).name; }).join('、')) + '</p>' : '') +
+        (item.warning ? '<p class="shot-warning">⚠ ' + esc(item.warning) + '</p>' : '') +
+      '</div>';
+    }).join('');
+
+    $('storyboardTimeline').innerHTML = plan.map(function (item) {
+      return '<div class="timeline-row"><span class="timeline-code">' + esc(item.timeCode) + '</span>' +
+        '<span class="timeline-name">镜头 ' + item.number + ' · ' + esc(item.framing.name) + ' · ' +
+        esc(item.move ? item.move.name : '镜头揭示') + (item.index === 0 ? '' : ' · ' + esc(item.transition.name)) + '</span>' +
+        '<span class="timeline-range">' + esc(item.range) + '</span></div>';
+    }).join('');
   }
+
+  /* ---------------------- sidebar + result ------------------------ */
 
   function renderSidebar() {
-    const rows = summaryRows();
+    const rows = ENGINE.getSummary(state);
     $('summaryList').innerHTML = rows.map(function (row) {
       return '<div class="summary-row"><span class="summary-label">' + esc(row.label) +
         '</span><span class="summary-value">' + esc(row.value) + '</span></div>';
     }).join('');
-
     $('summaryCounter').textContent = (currentStep + 1) + ' / ' + STEPS.length;
+    const outfit = ENGINE.getEffectiveLook(state, 'outfit');
+    const scene = ENGINE.getEffectiveLook(state, 'scene');
+    const lighting = ENGINE.getEffectiveLook(state, 'lighting');
+    $('summaryPreview').style.background =
+      'radial-gradient(circle at 22% 34%, ' + outfit.color + ' 0, transparent 55%), ' +
+      'radial-gradient(circle at 78% 28%, ' + scene.color + ' 0, transparent 55%), ' +
+      'linear-gradient(140deg, ' + lighting.color + ', #0b0910)';
+  }
 
-    let preview;
-    if (ENGINE.locksVisuals(state)) {
-      preview = 'radial-gradient(circle at 22% 34%, #d8a8b8 0, transparent 55%), ' +
-        'radial-gradient(circle at 78% 28%, #57426a 0, transparent 55%), ' +
-        'linear-gradient(140deg, #2a1d2d, #0b0910)';
-    } else {
-      const outfit = ENGINE.getOutfit(state.outfitId);
-      const scene = ENGINE.getScene(state.sceneId);
-      const lighting = ENGINE.getLighting(state.lightingId);
-      preview = 'radial-gradient(circle at 22% 34%, ' + outfit.color + ' 0, transparent 55%), ' +
-        'radial-gradient(circle at 78% 28%, ' + scene.color + ' 0, transparent 55%), ' +
-        'linear-gradient(140deg, ' + lighting.color + ', #0b0910)';
-    }
-    $('summaryPreview').style.background = preview;
+  function shotActionText(item) {
+    const names = [];
+    if (item.move) names.push(item.move.name);
+    item.extraMoves.forEach(function (move) { names.push(move.name); });
+    return names.length ? names.join(' + ') : '镜头揭示';
   }
 
   function promptCardHtml(lang, data) {
-    const label = lang === 'zh' ? '中文版' : 'English';
-    const recommended = data.recommended
-      ? '<span class="prompt-badge">推荐</span>'
-      : '';
-    const copyLabel = data.separateNegative ? '复制正向' : '复制';
+    const label = lang === 'zh' ? '中文分镜稿' : 'English · H3';
+    const recommended = data.recommended ? '<span class="prompt-badge">推荐</span>' : '';
     const note = data.note ? '<p class="prompt-note">' + esc(data.note) + '</p>' : '';
-    const negative = data.separateNegative
-      ? '<div class="negative-block">' +
-          '<div class="negative-head"><strong>Negative prompt</strong>' +
-          '<button class="btn btn-ghost btn-small" type="button" data-act="copy-negative" data-lang="' + lang + '">复制负面</button></div>' +
-          '<p class="negative-text">' + esc(data.negative) + '</p>' +
-        '</div>'
-      : '';
     return '<div class="prompt-card ' + (data.recommended ? 'is-recommended' : '') + '">' +
-      '<div class="prompt-card-head">' +
-        '<div class="prompt-title">' + label + ' ' + recommended + '</div>' +
-        '<div class="prompt-copy-wrap">' +
-          '<button class="btn btn-ghost btn-small" type="button" data-act="copy" data-lang="' + lang + '">' + copyLabel + '</button>' +
-        '</div>' +
-      '</div>' +
-      '<div class="prompt-body"><pre class="prompt-text">' + esc(data.text) + '</pre></div>' +
-      note +
-      negative +
-    '</div>';
+      '<div class="prompt-card-head"><div class="prompt-title">' + label + ' ' + recommended + '</div>' +
+      '<button class="btn btn-ghost btn-small" type="button" data-act="copy" data-lang="' + lang + '">复制</button></div>' +
+      '<div class="prompt-body"><pre class="prompt-text">' + esc(data.text) + '</pre></div>' + note + '</div>';
   }
 
   function renderResult() {
     const result = ENGINE.generate(state);
     lastResult = result;
-    const platform = result.platform;
     const summary = result.summary;
     const chips = summary.map(function (row) {
       return '<span class="chip"><b>' + esc(row.label) + '</b> ' + esc(row.value) + '</span>';
     }).join('');
+    const tableRows = result.storyboard.plan.map(function (item) {
+      return '<tr><td>' + item.number + '</td><td>' + esc(item.timeCode) + '<small>' + esc(item.range) + '</small></td>' +
+        '<td>' + esc(item.framing.name) + '</td><td>' + esc(shotActionText(item)) + '</td>' +
+        '<td>' + esc(item.camera.name) + '</td><td>' + esc(item.shot.handoff || '稳定姿势接续') + '</td></tr>';
+    }).join('');
 
-    let footerNote = '';
-    if (result.meta.frameAnchored) footerNote += '参考帧模式：造型、场景、光线和构图继承参考图。 ';
-    if (result.meta.multiRef) footerNote += '多参考图：角色引用优先，未指定角色仍按造型与舞台选择。 ';
-    if (result.meta.separateNegative) footerNote += 'SD 需要分别填写正向和 negative prompt。 ';
-    else if (result.meta.h3) footerNote += 'H3 使用固定字段；参考标签以提示词内为准。 ';
-    else if (platform.negativeMode === 'flags') footerNote += 'MJ 参数和 --no 已写入提示词末尾。 ';
-    else footerNote += '排除项已写入提示词末尾。 ';
-    if (result.meta.includeAudio) footerNote += '含 BPM 与音乐建议。 ';
+    let footerNote = 'H3 提示词包含多镜头时间线、环境声与配乐字段。';
+    if (result.meta.frameAnchored) footerNote += ' 参考帧模式的造型、场景、光线与构图继承参考图。';
+    if (result.meta.refFormat) footerNote += ' 参考图模式使用 Ref2VA 六段字段。';
+    if (!result.meta.includeAudio) footerNote += ' 声音字段为 N/A。';
+    if (result.meta.warnings.length) footerNote += ' 分镜有 ' + result.meta.warnings.length + ' 条提示，请回分镜步骤检查。';
 
     $('resultArea').innerHTML =
-      '<div class="result-head">' +
-        '<div>' +
-          '<p class="eyebrow">FINAL PROMPT</p>' +
-          '<h3>提示词已生成</h3>' +
-          '<p>' + esc(platform.name) + ' · ' + esc(state.kind === 'video' ? '视频' : '静态写真') +
-            ' · ' + esc(state.aspect) + (state.kind === 'video' ? ' · ' + esc(state.duration) + ' 秒' : '') + '</p>' +
-        '</div>' +
-        '<div class="result-head-actions">' +
-          '<button class="btn btn-ghost btn-small" type="button" data-act="back">← 返回修改</button>' +
-          '<button class="btn btn-primary btn-small" type="button" data-act="download">下载 TXT</button>' +
-        '</div>' +
-      '</div>' +
+      '<div class="result-head"><div><p class="eyebrow">FINAL PROMPT</p><h3>H3 提示词已生成</h3>' +
+        '<p>MiniMax H3 · 视频 · ' + esc(state.aspect) + ' · ' + esc(state.duration) + ' 秒 · ' + result.meta.shotCount + ' 镜</p></div>' +
+        '<div class="result-head-actions"><button class="btn btn-ghost btn-small" type="button" data-act="back">← 返回修改</button>' +
+        '<button class="btn btn-primary btn-small" type="button" data-act="download">下载 TXT</button></div></div>' +
       '<div class="result-chips">' + chips + '</div>' +
-      '<div class="result-grid">' +
-        promptCardHtml('zh', result.zh) +
-        promptCardHtml('en', result.en) +
-      '</div>' +
-      '<div class="result-bottom">' +
-        '<p class="field-note">' + esc(footerNote + platform.note) + '</p>' +
-        '<button class="btn btn-primary btn-small" type="button" data-act="download">下载 TXT</button>' +
-      '</div>';
+      '<div class="storyboard-result"><div class="storyboard-result-head"><h4>分镜表</h4><span>' + esc(result.storyboard.template.name) + '</span></div>' +
+        '<div class="shot-table-wrap"><table class="shot-table"><thead><tr><th>镜</th><th>切入</th><th>景别</th><th>动作</th><th>运镜</th><th>交接</th></tr></thead><tbody>' + tableRows + '</tbody></table></div></div>' +
+      '<div class="result-grid">' + promptCardHtml('zh', result.zh) + promptCardHtml('en', result.en) + '</div>' +
+      aiOptimizeHtml() +
+      '<div class="result-bottom"><p class="field-note">' + esc(footerNote) + '</p>' +
+        '<button class="btn btn-primary btn-small" type="button" data-act="download">下载 TXT</button></div>';
   }
 
-  /* ---------------------------------------------------------------- */
-  /* render: root                                                     */
-  /* ---------------------------------------------------------------- */
+  /* ---------------------- root render ----------------------------- */
 
   function renderStepper() {
     document.querySelectorAll('.step-tab').forEach(function (tab, index) {
@@ -1178,19 +1112,13 @@
     $('nextBtn').hidden = last;
     $('nextBtn').textContent = currentStep === STEPS.length - 2 ? '生成提示词 →' : '下一步 →';
     $('footerHint').textContent = STEPS[currentStep].footer;
-    $('generateBtn').innerHTML = last
-      ? '下载 TXT <span aria-hidden="true">↓</span>'
-      : '生成提示词 <span aria-hidden="true">→</span>';
+    $('generateBtn').innerHTML = last ? '下载 TXT <span aria-hidden="true">↓</span>' : '生成提示词 <span aria-hidden="true">→</span>';
   }
 
   function updateLockButtons() {
-    const platform = ENGINE.getPlatform(state.platformId);
-    const canCharacter = platform && platform.refModes.indexOf('character') !== -1;
     ['lookLock', 'stageLock', 'cameraLock'].forEach(function (id) {
-      const banner = $(id);
-      if (!banner) return;
-      const button = banner.querySelector('[data-action="switch-character"]');
-      if (button) button.hidden = !canCharacter;
+      const button = $(id).querySelector('[data-action="switch-character"]');
+      if (button) button.hidden = state.refMode === 'character' || state.refMode === 'multi_ref';
     });
   }
 
@@ -1204,15 +1132,426 @@
     renderStage();
     renderCamera();
     renderAction();
+    renderStoryboard();
     renderSidebar();
     renderFooter();
     updateLockButtons();
+    renderRecognitionPanel();
     if (currentStep === STEPS.length - 1) renderResult();
   }
 
-  /* ---------------------------------------------------------------- */
-  /* copy / download                                                  */
-  /* ---------------------------------------------------------------- */
+  /* ---------------------- model settings -------------------------- */
+
+  const LSET = window.LLMSettings;
+  const LCLI = window.LLMClient;
+  let editingProviderId = null;
+  let isNewProvider = false;
+
+  function protocolName(id) {
+    const protocol = LSET.PROTOCOLS.find(function (p) { return p.id === id; });
+    return protocol ? protocol.name : id;
+  }
+
+  function providerIsReady(provider) {
+    return Boolean(provider && provider.models.length > 0 &&
+      (provider.apiMode === 'env' || Boolean(LSET.getKey(provider.id))));
+  }
+
+  function renderActiveModelSelect() {
+    const select = $('activeModelSelect');
+    if (!select) return;
+    const settings = LSET.getSettings();
+    const hint = $('activeModelHint');
+    if (!settings.providers.length) {
+      select.innerHTML = '<option value="">请先添加提供方并保存 API Key</option>';
+      select.disabled = true;
+      if (hint) hint.textContent = '添加提供方并保存 API Key 后，这里会列出可选模型。';
+      return;
+    }
+    const groups = [];
+    const selectable = [];
+    settings.providers.forEach(function (provider) {
+      if (!provider.models.length) return;
+      const ready = providerIsReady(provider);
+      const options = provider.models.map(function (model) {
+        const value = provider.id + '::' + model;
+        if (ready) selectable.push(value);
+        const selected = provider.id === settings.activeProviderId && model === settings.activeModel;
+        return '<option value="' + esc(value) + '"' + (selected ? ' selected' : '') + (ready ? '' : ' disabled') + '>' +
+          esc(provider.name + ' · ' + model + (ready ? '' : '（未填 API Key）')) + '</option>';
+      }).join('');
+      groups.push('<optgroup label="' + esc(provider.name) + '">' + options + '</optgroup>');
+    });
+    if (!groups.length) {
+      select.innerHTML = '<option value="">请先在提供方中填写模型列表</option>';
+      select.disabled = true;
+      if (hint) hint.textContent = '请在提供方的「模型列表」中填写至少一个模型 ID 并保存。';
+      return;
+    }
+    const currentValue = settings.activeProviderId && settings.activeModel
+      ? settings.activeProviderId + '::' + settings.activeModel : '';
+    const hasCurrent = currentValue && selectable.indexOf(currentValue) !== -1;
+    const placeholder = selectable.length ? '选择要使用的大模型' : '尚未配置可用的 API Key';
+    select.innerHTML = (hasCurrent ? '' : '<option value="">' + placeholder + '</option>') + groups.join('');
+    select.disabled = selectable.length === 0;
+    select.value = hasCurrent ? currentValue : '';
+    if (hint) {
+      const active = LSET.getActiveProvider();
+      if (hasCurrent && active) {
+        hint.textContent = '当前使用 ' + active.name + ' · ' + settings.activeModel + '；景别/造型识别与 AI 优化都会调用它。';
+      } else if (selectable.length) {
+        hint.textContent = '请选择一个可用模型；景别/造型识别与 AI 优化都会调用它。';
+      } else {
+        hint.textContent = '还没有可用模型：请为提供方填写 API Key 并保存。';
+      }
+    }
+  }
+
+  function renderProviderList() {
+    const settings = LSET.getSettings();
+    const list = $('providerList');
+    if (!list) return;
+    if (!settings.providers.length) {
+      list.innerHTML = '<p class="field-note">还没有提供方，从下方添加。</p>';
+      return;
+    }
+    list.innerHTML = settings.providers.map(function (provider) {
+      const ready = providerIsReady(provider);
+      const active = provider.id === settings.activeProviderId;
+      return '<div class="provider-item' + (provider.id === editingProviderId ? ' is-selected' : '') + (ready ? ' is-ready' : '') + '"' +
+        ' data-provider="' + esc(provider.id) + '" role="button" tabindex="0">' +
+        '<span class="provider-item-dot"></span>' +
+        '<span class="provider-item-main"><strong>' + esc(provider.name) + '</strong>' +
+        '<small>' + esc(protocolName(provider.protocol)) + ' · ' + esc(provider.models.length ? provider.models.join(', ') : '未配置模型') + '</small></span>' +
+        (active ? '<span class="provider-item-flag">使用中</span>' : '') + '</div>';
+    }).join('');
+  }
+
+  function fillBuiltinSelect() {
+    const select = $('builtinProviderSelect');
+    if (!select) return;
+    const existing = LSET.getSettings().providers.map(function (p) { return p.builtinId; });
+    const available = LSET.BUILTIN_PROVIDERS.filter(function (b) { return existing.indexOf(b.id) === -1; });
+    select.innerHTML = available.length
+      ? available.map(function (b) { return '<option value="' + esc(b.id) + '">' + esc(b.name) + '</option>'; }).join('')
+      : '<option value="">内置提供方已全部添加</option>';
+    const addBtn = $('addBuiltinBtn');
+    if (addBtn) addBtn.disabled = available.length === 0;
+  }
+
+  function fillProtocolSelect() {
+    const select = $('editProtocol');
+    if (!select) return;
+    select.innerHTML = LSET.PROTOCOLS.map(function (p) {
+      return '<option value="' + esc(p.id) + '">' + esc(p.name) + '</option>';
+    }).join('');
+  }
+
+  function setProviderStatus(message, kind) {
+    const box = $('providerStatus');
+    if (!box) return;
+    if (!message) { box.hidden = true; box.textContent = ''; box.className = 'provider-status'; return; }
+    box.hidden = false;
+    box.textContent = message;
+    box.className = 'provider-status' + (kind ? ' is-' + kind : '');
+  }
+
+  function showProviderEditor(id, isNew) {
+    editingProviderId = id;
+    isNewProvider = Boolean(isNew);
+    const provider = id ? LSET.getProvider(id) : null;
+    const empty = $('providerDetailEmpty');
+    const editor = $('providerEditor');
+    if (empty) empty.hidden = Boolean(provider || isNew);
+    if (editor) editor.hidden = !(provider || isNew);
+    if (!provider && !isNew) { renderProviderList(); return; }
+
+    const key = provider ? LSET.getKey(provider.id) : '';
+    $('editorKind').textContent = isNew ? 'CUSTOM PROVIDER' : (provider.builtinId ? 'BUILTIN PROVIDER' : 'CUSTOM PROVIDER');
+    $('editorTitle').textContent = isNew ? '自定义提供方' : provider.name;
+    $('providerActiveBadge').hidden = !provider || provider.id !== LSET.getSettings().activeProviderId;
+    $('editProviderId').value = provider ? provider.id : '';
+    $('editProviderId').disabled = !isNew;
+    $('editProviderName').value = provider ? provider.name : '';
+    $('editBaseURL').value = provider ? provider.baseURL : '';
+    $('editProtocol').value = provider ? provider.protocol : 'openai-completions';
+    $('editApiKey').value = '';
+    $('editModels').value = provider ? provider.models.join('\n') : '';
+    $('editKeyHint').textContent = key
+      ? '已保存密钥：' + LSET.maskKey(key) + '。留空表示沿用。'
+      : '密钥只写：保存后只显示脱敏描述，不会回显明文。';
+    $('removeProviderBtn').hidden = isNew;
+    $('clearKeyBtn').hidden = isNew || !key;
+    setProviderStatus('');
+    renderProviderList();
+  }
+
+  function readProviderForm() {
+    return {
+      id: $('editProviderId').value,
+      name: $('editProviderName').value,
+      baseURL: $('editBaseURL').value,
+      protocol: $('editProtocol').value,
+      models: $('editModels').value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean)
+    };
+  }
+
+  function saveProviderFromForm() {
+    const form = readProviderForm();
+    const key = $('editApiKey').value.trim();
+    let provider;
+    if (isNewProvider) {
+      if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(form.id)) {
+        setProviderStatus('Provider ID 需以小写字母或数字开头，只用小写字母、数字、- 或 _。', 'error'); return;
+      }
+      if (!form.baseURL) { setProviderStatus('请填写 Base URL。', 'error'); return; }
+      if (!form.models.length) { setProviderStatus('请至少填写一个模型 ID。', 'error'); return; }
+      provider = LSET.addCustom(form);
+      if (!provider) { setProviderStatus('添加失败：Provider ID 可能已被占用。', 'error'); return; }
+    } else {
+      provider = LSET.updateProvider(editingProviderId, form);
+      if (!provider) { setProviderStatus('保存失败：请检查输入。', 'error'); return; }
+    }
+    if (key) LSET.setKey(provider.id, key);
+    isNewProvider = false;
+    editingProviderId = provider.id;
+    fillBuiltinSelect();
+    showProviderEditor(provider.id, false);
+    renderActiveModelSelect();
+    renderSettingsSummary();
+    showToast('提供方已保存');
+  }
+
+  async function discoverModels() {
+    const form = readProviderForm();
+    const id = editingProviderId;
+    if (!id) { setProviderStatus('请先保存提供方。', 'error'); return; }
+    const key = $('editApiKey').value.trim();
+    if (key) LSET.setKey(id, key);
+    setProviderStatus('正在查询可用模型…');
+    try {
+      const ids = await LCLI.discoverModels(id);
+      if (!ids.length) { setProviderStatus('端点未返回模型列表，请手动填写模型 ID。', 'error'); return; }
+      $('editModels').value = ids.join('\n');
+      setProviderStatus('找到 ' + ids.length + ' 个模型，已填入下方（记得点“保存提供方”）。', 'ok');
+    } catch (error) {
+      setProviderStatus(error.message || String(error), 'error');
+    }
+  }
+
+  async function testProviderConnection() {
+    const key = $('editApiKey').value.trim();
+    const id = editingProviderId;
+    if (!id) { setProviderStatus('请先保存提供方。', 'error'); return; }
+    if (key) LSET.setKey(id, key);
+    const form = readProviderForm();
+    const model = form.models[0];
+    setProviderStatus('正在测试连接…');
+    try {
+      const reply = await LCLI.testConnection(id, model);
+      setProviderStatus('连接成功 · ' + model + ' · 返回：' + reply.slice(0, 80), 'ok');
+    } catch (error) {
+      setProviderStatus(error.message || String(error), 'error');
+    }
+  }
+
+  function renderSettingsSummary() {
+    const settings = LSET.getSettings();
+    const provider = LSET.getActiveProvider();
+    const badge = $('activeModelBadge');
+    if (!badge) return;
+    if (provider && settings.activeModel) {
+      badge.textContent = provider.name + ' · ' + settings.activeModel;
+      badge.hidden = false;
+    } else {
+      badge.hidden = true;
+    }
+  }
+
+  function openModelSettings() {
+    fillBuiltinSelect();
+    fillProtocolSelect();
+    const settings = LSET.getSettings();
+    $('settingTemperature').value = settings.temperature;
+    $('settingMaxTokens').value = settings.maxTokens;
+    const first = settings.providers[0];
+    showProviderEditor(first ? first.id : null, false);
+    renderActiveModelSelect();
+    $('modelSettingsModal').hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModelSettings() {
+    $('modelSettingsModal').hidden = true;
+    document.body.style.overflow = '';
+    renderSettingsSummary();
+    // 配置可能在设置面板里变化，结果页的 AI 区块标签需要同步刷新。
+    if (currentStep === STEPS.length - 1) renderResult();
+  }
+
+  function bindModelSettingsEvents() {
+    if ($('modelSettingsBtn')) $('modelSettingsBtn').addEventListener('click', openModelSettings);
+    if ($('closeModelSettings')) $('closeModelSettings').addEventListener('click', closeModelSettings);
+    if ($('doneModelSettings')) $('doneModelSettings').addEventListener('click', closeModelSettings);
+    if ($('modelSettingsModal')) {
+      $('modelSettingsModal').addEventListener('click', function (event) {
+        if (event.target === $('modelSettingsModal')) closeModelSettings();
+      });
+    }
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && $('modelSettingsModal') && !$('modelSettingsModal').hidden) closeModelSettings();
+    });
+
+    if ($('providerList')) {
+      $('providerList').addEventListener('click', function (event) {
+        const item = event.target.closest('[data-provider]');
+        if (item) showProviderEditor(item.getAttribute('data-provider'), false);
+      });
+    }
+    if ($('activeModelSelect')) {
+      $('activeModelSelect').addEventListener('change', function (event) {
+        const value = event.target.value;
+        if (!value) return;
+        const parts = value.split('::');
+        const pid = parts[0];
+        const model = parts.slice(1).join('::');
+        if (!LSET.setActive(pid, model)) { showToast('切换模型失败，请重新选择'); renderActiveModelSelect(); return; }
+        renderActiveModelSelect();
+        renderProviderList();
+        renderSettingsSummary();
+        if (editingProviderId && $('providerActiveBadge')) {
+          $('providerActiveBadge').hidden = editingProviderId !== pid;
+        }
+        if (currentStep === STEPS.length - 1) renderResult();
+        const active = LSET.getActiveProvider();
+        showToast('已切换模型：' + (active ? active.name : pid) + ' · ' + model);
+      });
+    }
+    if ($('activeModelBadge')) {
+      $('activeModelBadge').addEventListener('click', openModelSettings);
+    }
+    if ($('addBuiltinBtn')) {
+      $('addBuiltinBtn').addEventListener('click', function () {
+        const id = $('builtinProviderSelect').value;
+        if (!id) return;
+        const provider = LSET.addBuiltin(id);
+        if (!provider) { showToast('该提供方已添加'); return; }
+        fillBuiltinSelect();
+        showProviderEditor(provider.id, false);
+        renderActiveModelSelect();
+        renderSettingsSummary();
+        showToast('已添加 ' + provider.name);
+      });
+    }
+    if ($('showCustomFormBtn')) {
+      $('showCustomFormBtn').addEventListener('click', function () { showProviderEditor(null, true); });
+    }
+    if ($('saveProviderBtn')) $('saveProviderBtn').addEventListener('click', saveProviderFromForm);
+    if ($('discoverModelsBtn')) $('discoverModelsBtn').addEventListener('click', discoverModels);
+    if ($('testConnectionBtn')) $('testConnectionBtn').addEventListener('click', testProviderConnection);
+    if ($('clearKeyBtn')) {
+      $('clearKeyBtn').addEventListener('click', function () {
+        if (!editingProviderId) return;
+        LSET.setKey(editingProviderId, '');
+        $('editApiKey').value = '';
+        $('editKeyHint').textContent = '密钥已清除，请重新填写。';
+        renderProviderList();
+        renderActiveModelSelect();
+        showToast('密钥已清除');
+      });
+    }
+    if ($('removeProviderBtn')) {
+      $('removeProviderBtn').addEventListener('click', function () {
+        if (!editingProviderId) return;
+        if (!window.confirm('确定删除这个提供方及其密钥？')) return;
+        LSET.removeProvider(editingProviderId);
+        editingProviderId = null;
+        fillBuiltinSelect();
+        const settings = LSET.getSettings();
+        showProviderEditor(settings.providers[0] ? settings.providers[0].id : null, false);
+        renderActiveModelSelect();
+        renderSettingsSummary();
+        showToast('提供方已删除');
+      });
+    }
+    if ($('saveOptionsBtn')) {
+      $('saveOptionsBtn').addEventListener('click', function () {
+        LSET.setOptions({ temperature: $('settingTemperature').value, maxTokens: $('settingMaxTokens').value });
+        showToast('调用参数已保存');
+      });
+    }
+  }
+
+  /* ---------------------- AI optimization ------------------------- */
+
+  let aiResultText = '';
+  let aiBusy = false;
+
+  const AI_SYSTEM_PROMPT = [
+    'You are an expert prompt engineer for MiniMax H3 video generation.',
+    'Rewrite and polish the user-supplied H3 prompt so it is more precise, cinematic and internally consistent.',
+    'Keep the exact same multi-shot structure: [Shot N] blocks with At MM:SS.mmm timecodes, the subject/motion descriptions, environment sound and non-diegetic music fields.',
+    'If the prompt uses Ref2VA six-field structure, keep those field names intact.',
+    'Keep all descriptions about an adult woman only. Do not add new characters.',
+    'Preserve every hard constraint (framing, camera move, duration, aspect, reference relationships). Do not introduce contradictions.',
+    'Prefer concise, concrete, film-language wording over vague adjectives. Output only the improved prompt with no explanation, no headings other than the original structure, and no code fences.'
+  ].join(' ');
+
+  function aiOptimizeHtml() {
+    const provider = LSET.getActiveProvider();
+    const settings = LSET.getSettings();
+    const ready = LSET.isConfigured();
+    const label = ready ? (provider.name + ' · ' + settings.activeModel) : '尚未配置模型';
+    const error = aiInlineError ? '<div class="ai-inline-error">' + esc(aiInlineError) + '</div>' : '';
+    const result = aiResultText
+      ? '<div class="ai-result"><div class="ai-result-head"><strong>AI 优化版</strong>' +
+        '<button class="btn btn-ghost btn-small" type="button" data-act="ai-copy">复制</button></div>' +
+        '<pre>' + esc(aiResultText) + '</pre></div>'
+      : '';
+    const busy = aiBusy ? ' disabled' : '';
+    return '<div class="ai-optimize">' +
+      '<div class="ai-optimize-head"><div><h4>用 AI 优化提示词</h4>' +
+        '<p>当前模型：' + esc(label) + ' · 会把上方英文 H3 提示词发送给该模型润色</p></div>' +
+        '<div class="ai-optimize-actions">' +
+        (ready ? '' : '<button class="btn btn-ghost btn-small" type="button" data-act="open-settings">去配置模型</button>') +
+        (ready ? '<button class="btn btn-ghost btn-small" type="button" data-act="open-settings">切换模型</button>' : '') +
+        '<button class="btn btn-primary btn-small" type="button" data-act="ai-optimize"' + busy + '>' +
+        (aiBusy ? '优化中…' : (aiResultText ? '重新优化' : '用 AI 优化')) + '</button>' +
+        '</div></div>' + error + result + '</div>';
+  }
+
+  let aiInlineError = '';
+
+  async function runAiOptimize() {
+    if (!LSET.isConfigured()) {
+      aiInlineError = '请先在「模型设置」中启用一个提供方并填入 API Key。';
+      renderResult();
+      return;
+    }
+    if (!lastResult) return;
+    aiBusy = true;
+    aiInlineError = '';
+    aiResultText = '';
+    renderResult();
+    try {
+      const settings = LSET.getSettings();
+      const improved = await LCLI.chat(
+        settings.activeProviderId,
+        settings.activeModel,
+        AI_SYSTEM_PROMPT,
+        lastResult.en.text
+      );
+      aiResultText = improved;
+      showToast('AI 优化完成');
+    } catch (error) {
+      aiInlineError = error && error.message ? error.message : String(error);
+    } finally {
+      aiBusy = false;
+      renderResult();
+    }
+  }
+
+  /* ---------------------- copy / download ------------------------- */
 
   function fallbackCopy(text) {
     const textarea = document.createElement('textarea');
@@ -1235,23 +1574,17 @@
         await navigator.clipboard.writeText(text);
         return true;
       }
-    } catch (error) {
-      /* fall through to execCommand */
-    }
+    } catch (error) { /* fall through */ }
     return fallbackCopy(text);
   }
 
   function downloadResult() {
     if (!lastResult) return;
-    const platform = lastResult.platform;
     const lines = [];
-    lines.push('HOT DANCE PROMPT STUDIO');
-    lines.push('Platform: ' + platform.name);
-    lines.push('Kind: ' + (state.kind === 'video' ? 'Video' : 'Image'));
-    lines.push('Aspect: ' + state.aspect);
-    if (state.kind === 'video') lines.push('Duration: ' + state.duration + 's');
-    lines.push('Dance: ' + (ENGINE.getGenre(state.genreId).nameEn || ''));
-    lines.push('Heat: ' + state.heat);
+    lines.push('MINIMAX H3 HOT DANCE STORYBOARD STUDIO');
+    lines.push('Model: MiniMax H3');
+    lines.push('Aspect: ' + state.aspect + ' / Duration: ' + state.duration + 's');
+    lines.push('Storyboard: ' + lastResult.storyboard.template.name + ' / ' + lastResult.meta.shotCount + ' shots');
     if (state.refMode !== 'none') {
       const mode = ENGINE.getRefMode(state.refMode);
       lines.push('Reference mode: ' + (mode ? mode.nameEn : state.refMode));
@@ -1262,26 +1595,22 @@
       }
     }
     lines.push('');
-    lines.push('--- 中文版 ---');
-    lines.push(lastResult.zh.text);
-    if (lastResult.zh.separateNegative) {
-      lines.push('');
-      lines.push('Negative prompt:');
-      lines.push(lastResult.zh.negative);
-    }
+    lines.push('--- 分镜表 ---');
+    lastResult.storyboard.plan.forEach(function (item) {
+      lines.push('Shot ' + item.number + ' | ' + item.timeCode + ' | ' + item.range + ' | ' + item.framing.name +
+        ' | ' + shotActionText(item) + ' | ' + item.camera.name + ' | 交接：' + (item.shot.handoff || '稳定姿势接续'));
+    });
     lines.push('');
-    lines.push('--- English ---');
+    lines.push('--- 中文分镜稿 ---');
+    lines.push(lastResult.zh.text);
+    lines.push('');
+    lines.push('--- English (H3) ---');
     lines.push(lastResult.en.text);
-    if (lastResult.en.separateNegative) {
-      lines.push('');
-      lines.push('Negative prompt:');
-      lines.push(lastResult.en.negative);
-    }
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
     const url = window.URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'hot-dance-prompt-' + platform.id + '-' + state.aspect.replace(':', 'x') + '.txt';
+    link.download = 'h3-dance-storyboard-' + state.aspect.replace(':', 'x') + '.txt';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -1289,59 +1618,56 @@
     showToast('TXT 已开始下载');
   }
 
-  /* ---------------------------------------------------------------- */
-  /* events                                                           */
-  /* ---------------------------------------------------------------- */
+  /* ---------------------- events ---------------------------------- */
 
   function bindEvents() {
+    bindModelSettingsEvents();
     $('stepper').addEventListener('click', function (event) {
       const tab = event.target.closest('.step-tab');
-      if (!tab) return;
-      setStep(Number(tab.getAttribute('data-step')), { scroll: false });
+      if (tab) setStep(Number(tab.getAttribute('data-step')), { scroll: false });
     });
-
     $('prevBtn').addEventListener('click', function () {
       if (currentStep > 0) setStep(currentStep - 1, { scroll: true });
     });
-
     $('nextBtn').addEventListener('click', function () {
       if (currentStep < STEPS.length - 1) setStep(currentStep + 1, { scroll: true });
     });
-
     $('generateBtn').addEventListener('click', function () {
-      if (currentStep === STEPS.length - 1) {
-        downloadResult();
-        return;
-      }
-      setStep(STEPS.length - 1, { scroll: true });
+      if (currentStep === STEPS.length - 1) downloadResult();
+      else setStep(STEPS.length - 1, { scroll: true });
     });
-
     $('resetBtn').addEventListener('click', resetAll);
-
+    $('recognizeBtn').addEventListener('click', runRecognition);
     $('includeAudio').addEventListener('change', function (event) {
       state.includeAudio = event.target.checked;
       sync();
     });
-
-    $('bpmSelect').addEventListener('change', function (event) {
-      state.bpm = Number(event.target.value);
-      sync();
-    });
-
-    $('lensSelect').addEventListener('change', function (event) {
-      setSimple('lensId', event.target.value);
-    });
-
-    $('dofSelect').addEventListener('change', function (event) {
-      setSimple('dofId', event.target.value);
-    });
-
-    $('finalHold').addEventListener('change', function (event) {
-      state.finalHold = event.target.checked;
-      sync();
-    });
-
+    $('bpmSelect').addEventListener('change', function (event) { setSimple('bpm', Number(event.target.value)); });
+    $('lensSelect').addEventListener('change', function (event) { setSimple('lensId', event.target.value); });
+    $('finalHold').addEventListener('change', function (event) { setSimple('finalHold', event.target.checked); });
     $('recommendMovesBtn').addEventListener('click', recommendMoves);
+
+    LOOK_CUSTOM_FIELDS.forEach(function (field) {
+      const input = $(field.inputId);
+      if (!input) return;
+      input.addEventListener('input', function () {
+        state[field.textKey] = input.value.slice(0, 200);
+        saveState();
+        renderSidebar();
+      });
+      input.addEventListener('change', function () {
+        state[field.textKey] = input.value.replace(/\s+/g, ' ').trim().slice(0, 200);
+        input.value = state[field.textKey];
+        saveState();
+        renderSidebar();
+      });
+    });
+
+    $('shotList').addEventListener('change', function (event) {
+      const input = event.target.closest('[data-shot-field]');
+      if (!input) return;
+      updateShotField(Number(input.getAttribute('data-shot-index')), input.getAttribute('data-shot-field'), input.value);
+    });
 
     $('referenceSlots').addEventListener('click', function (event) {
       const button = event.target.closest('[data-ref-action]');
@@ -1350,45 +1676,42 @@
       const key = button.getAttribute('data-ref-key');
       if (action === 'upload') uploadReferenceSlot(key);
       else if (action === 'remove') removeReferenceSlot(key);
+      else if (action === 'add-slot') addMultiRefSlot();
+      else if (action === 'remove-slot') removeMultiRefSlot(Number(button.getAttribute('data-ref-slot')));
     });
-
     $('referenceSlots').addEventListener('change', function (event) {
-      const input = event.target.closest('[data-ref-toggle]');
-      if (!input) return;
-      toggleMultiRefSlot(Number(input.getAttribute('data-ref-toggle')), input.checked);
+      const select = event.target.closest('[data-ref-role]');
+      if (select) setMultiRefRole(Number(select.getAttribute('data-ref-role')), select.value);
     });
-
     $('refImageInput').addEventListener('change', handleReferenceFile);
 
     document.addEventListener('click', function (event) {
       const action = event.target.closest('[data-action]');
-      if (action && action.getAttribute('data-action') === 'switch-character') {
-        switchToCharacter();
-      }
+      if (action && action.getAttribute('data-action') === 'switch-character') switchToCharacter();
     });
 
     $('resultArea').addEventListener('click', async function (event) {
       const button = event.target.closest('[data-act]');
       if (!button || !lastResult) return;
       const act = button.getAttribute('data-act');
-
-      if (act === 'copy' || act === 'copy-negative') {
+      if (act === 'copy') {
         const lang = button.getAttribute('data-lang');
         const data = lastResult[lang];
         if (!data) return;
-        const text = act === 'copy' ? data.text : data.negative;
-        const ok = await copyText(text);
-        showToast(ok ? (act === 'copy' ? (lang === 'zh' ? '中文版已复制' : 'English copied') : 'Negative prompt 已复制') : '复制失败，请手动选择文本');
-        return;
-      }
-
-      if (act === 'download') {
+        const ok = await copyText(data.text);
+        showToast(ok ? (lang === 'zh' ? '中文分镜稿已复制' : 'H3 提示词已复制') : '复制失败，请手动选择文本');
+      } else if (act === 'download') {
         downloadResult();
-        return;
-      }
-
-      if (act === 'back') {
+      } else if (act === 'back') {
         setStep(STEPS.length - 2, { scroll: true });
+      } else if (act === 'open-settings') {
+        openModelSettings();
+      } else if (act === 'ai-optimize') {
+        runAiOptimize();
+      } else if (act === 'ai-copy') {
+        if (!aiResultText) return;
+        const ok = await copyText(aiResultText);
+        showToast(ok ? 'AI 优化版已复制' : '复制失败，请手动选择文本');
       }
     });
 
@@ -1411,6 +1734,7 @@
     render();
     updateHash();
     centerActiveStep('auto');
+    renderSettingsSummary();
   }
 
   init();
