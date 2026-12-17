@@ -455,6 +455,86 @@ const HOT_DANCE_DATA = {
     }
   ],
 
+  /* 身材参数：身型、手臂、胸部、腰部、胯部、臀部、腿长；用于造型步骤。 */
+  bodyParams: [
+    {
+      id: 'build',
+      name: '身型',
+      nameEn: 'Figure',
+      options: [
+        { id: 'slim', name: '纤细', nameEn: 'Slender', zh: '身型纤细苗条', en: 'a slender, delicate frame' },
+        { id: 'balanced', name: '匀称', nameEn: 'Balanced', zh: '身型匀称协调', en: 'a balanced, well-proportioned figure' },
+        { id: 'toned', name: '紧致健美', nameEn: 'Toned', zh: '身型紧致健美', en: 'a toned, athletic dancer\'s figure' },
+        { id: 'curvy', name: '丰满曲线', nameEn: 'Curvy', zh: '身型丰满有曲线', en: 'a curvy, hourglass figure' }
+      ]
+    },
+    {
+      id: 'arms',
+      name: '手臂',
+      nameEn: 'Arms',
+      options: [
+        { id: 'slender', name: '纤细修长', nameEn: 'Slender', zh: '手臂纤细修长', en: 'slender, long arms' },
+        { id: 'toned', name: '匀称紧致', nameEn: 'Toned', zh: '手臂匀称紧致', en: 'toned, shapely arms' },
+        { id: 'full', name: '丰润柔软', nameEn: 'Soft', zh: '手臂丰润柔软', en: 'soft, fuller arms' },
+        { id: 'defined', name: '线条分明', nameEn: 'Defined', zh: '手臂线条分明', en: 'defined, muscular arms' }
+      ]
+    },
+    {
+      id: 'bust',
+      name: '胸部',
+      nameEn: 'Bust',
+      options: [
+        { id: 'petite', name: '小巧', nameEn: 'Petite', zh: '胸部小巧', en: 'a small bust' },
+        { id: 'medium', name: '适中', nameEn: 'Medium', zh: '胸部适中', en: 'a medium bust' },
+        { id: 'full', name: '丰满', nameEn: 'Full', zh: '胸部丰满', en: 'a full bust' },
+        { id: 'voluptuous', name: '傲人', nameEn: 'Voluptuous', zh: '胸部傲人', en: 'a voluptuous bust' }
+      ]
+    },
+    {
+      id: 'waist',
+      name: '腰部',
+      nameEn: 'Waist',
+      options: [
+        { id: 'slim', name: '纤细', nameEn: 'Slim', zh: '腰部纤细', en: 'a slim waist' },
+        { id: 'toned', name: '紧实有线条', nameEn: 'Toned', zh: '腰腹紧实有线条', en: 'a toned midriff with a defined waist' },
+        { id: 'narrow', name: '极细', nameEn: 'Narrow', zh: '腰部纤细明显', en: 'a very narrow waist' },
+        { id: 'soft', name: '圆润', nameEn: 'Soft', zh: '腰部圆润', en: 'a soft, fuller waist' }
+      ]
+    },
+    {
+      id: 'hips',
+      name: '胯部',
+      nameEn: 'Hips',
+      options: [
+        { id: 'narrow', name: '偏窄', nameEn: 'Narrow', zh: '胯部偏窄', en: 'narrow hips' },
+        { id: 'balanced', name: '匀称', nameEn: 'Balanced', zh: '胯部匀称', en: 'balanced hips' },
+        { id: 'wide', name: '宽阔圆润', nameEn: 'Wide', zh: '胯部宽阔圆润', en: 'wide, rounded hips' },
+        { id: 'curvy', name: '曲线明显', nameEn: 'Curvy', zh: '胯部曲线明显', en: 'curvy, defined hips' }
+      ]
+    },
+    {
+      id: 'buttocks',
+      name: '臀部',
+      nameEn: 'Buttocks',
+      options: [
+        { id: 'petite', name: '小巧紧实', nameEn: 'Petite', zh: '臀部小巧紧实', en: 'petite, firm buttocks' },
+        { id: 'toned', name: '紧致上翘', nameEn: 'Toned', zh: '臀部紧致上翘', en: 'toned, lifted buttocks' },
+        { id: 'round', name: '饱满圆润', nameEn: 'Round', zh: '臀部饱满圆润', en: 'round, full buttocks' }
+      ]
+    },
+    {
+      id: 'legs',
+      name: '腿长',
+      nameEn: 'Legs',
+      options: [
+        { id: 'petite', name: '娇小', nameEn: 'Petite', zh: '腿长娇小匀称', en: 'petite, shorter leg proportions' },
+        { id: 'balanced', name: '匀称', nameEn: 'Balanced', zh: '腿长比例匀称', en: 'balanced leg proportions' },
+        { id: 'long', name: '修长', nameEn: 'Long', zh: '双腿修长', en: 'long, shapely legs' },
+        { id: 'very_long', name: '超长', nameEn: 'Very long', zh: '双腿超长', en: 'very long legs' }
+      ]
+    }
+  ],
+
   outfits: [
     {
       id: 'black_dress',
@@ -1787,102 +1867,92 @@ const HOT_DANCE_DATA = {
 
   presets: [
     {
-      id: 'sweet_5',
-      name: '5 秒甜辣卡点',
-      nameEn: '5s sweet beat',
-      desc: '点步、顶胯、手臂 wave，适合抖音。',
+      id: 'sweet_beat',
+      name: '甜辣卡点',
+      nameEn: 'Sweet beat',
+      desc: '点步、顶胯、手臂 wave，甜辣卡点动作风格。',
       genreId: 'douyin',
-      duration: 5,
       bpm: 120,
       moves: ['step_touch', 'hip_pop', 'arm_wave']
     },
     {
-      id: 'fancam_8',
-      name: '8 秒女团 fancam',
-      nameEn: '8s fancam',
+      id: 'girlgroup_fancam',
+      name: '女团 fancam',
+      nameEn: 'Girl group fancam',
       desc: '侧步、肩部 pop、指镜头、四分之一转。',
       genreId: 'girlgroup_stage',
-      duration: 8,
       bpm: 120,
       moves: ['side_step', 'shoulder_pop', 'point_camera', 'quarter_turn']
     },
     {
-      id: 'jazz_8',
-      name: '8 秒爵士',
-      nameEn: '8s jazz',
+      id: 'jazz_groove',
+      name: '爵士律动',
+      nameEn: 'Jazz groove',
       desc: '胯部画圈、身体波浪、手穿发、交叉步。',
       genreId: 'jazz',
-      duration: 8,
       bpm: 100,
       moves: ['hip_circle', 'body_wave', 'hand_hair', 'cross_step']
     },
     {
-      id: 'cool_8',
-      name: '8 秒御姐慢舞',
-      nameEn: '8s slow cool',
+      id: 'slow_cool',
+      name: '御姐慢舞',
+      nameEn: 'Cool slow groove',
       desc: '重心换胯、手穿发、身体波浪、向前一步。',
       genreId: 'slow_cool',
-      duration: 8,
       bpm: 85,
       moves: ['hip_shift', 'hand_hair', 'body_wave', 'step_forward']
     },
     {
-      id: 'chair_8',
-      name: '8 秒椅子舞',
-      nameEn: '8s chair dance',
+      id: 'chair_dance',
+      name: '椅子舞',
+      nameEn: 'Chair dance',
       desc: '交叠腿、肩部滚动、手沿椅背、后仰。',
       genreId: 'chair',
-      duration: 8,
       bpm: 90,
       moves: ['leg_cross', 'shoulder_roll', 'hand_chair', 'lean_back']
     },
     {
-      id: 'bedroom_5',
-      name: '5 秒卧室俏皮',
-      nameEn: '5s bedroom playful',
-      desc: '轻跳、摆胯、指镜头。',
+      id: 'bedroom_playful',
+      name: '卧室俏皮',
+      nameEn: 'Bedroom playful',
+      desc: '轻跳、摆胯、指镜头，俏皮慢拍的卧室感动作。',
       genreId: 'douyin',
-      duration: 5,
       bpm: 105,
       moves: ['bounce', 'hip_sway', 'point_camera']
     },
     {
-      id: 'street_5',
-      name: '5 秒街头 groove',
-      nameEn: '5s street groove',
-      desc: '肩部 pop、侧步、胸腔 pop。',
+      id: 'street_groove',
+      name: '街头 groove',
+      nameEn: 'Street groove',
+      desc: '肩部 pop、侧步、胸腔 pop，街头松弛律动。',
       genreId: 'street',
-      duration: 5,
       bpm: 110,
       moves: ['shoulder_pop', 'side_step', 'chest_pop']
     },
     {
-      id: 'stage_10',
-      name: '10 秒舞台完整段',
-      nameEn: '10s stage set',
+      id: 'stage_set',
+      name: '舞台完整段',
+      nameEn: 'Stage set',
       desc: '侧步、肩部 pop、身体波浪、手穿发、四分之一转。',
       genreId: 'girlgroup_stage',
-      duration: 10,
       bpm: 125,
       moves: ['side_step', 'shoulder_pop', 'body_wave', 'hand_hair', 'quarter_turn']
     },
     {
-      id: 'close_5',
-      name: '5 秒近景撩人',
-      nameEn: '5s close-up',
-      desc: '肩部滚动、手穿发、侧头，适合半身/特写。',
+      id: 'close_tease',
+      name: '近景撩人',
+      nameEn: 'Close-up tease',
+      desc: '肩部滚动、手穿发、侧头，适合半身 / 特写。',
       genreId: 'slow_cool',
-      duration: 5,
       bpm: 90,
       moves: ['shoulder_roll', 'hand_hair', 'head_tilt']
     },
     {
-      id: 'fitness_5',
-      name: '5 秒健身律动',
-      nameEn: '5s fitness groove',
-      desc: '轻跳、顶胯、手臂 wave。',
+      id: 'fitness_groove',
+      name: '健身律动',
+      nameEn: 'Fitness groove',
+      desc: '轻跳、顶胯、手臂 wave，健身节拍律动。',
       genreId: 'fitness',
-      duration: 5,
       bpm: 115,
       moves: ['bounce', 'hip_pop', 'arm_wave']
     }

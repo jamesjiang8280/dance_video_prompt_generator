@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#0b0910">
   <title>MiniMax H3 热舞分镜工坊</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0910'/%3E%3Ctext x='32' y='44' font-family='Arial,sans-serif' font-size='34' font-weight='700' text-anchor='middle' fill='%23ff6b9d'%3EH3%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/styles.css?v=20261217e">
 </head>
 <body>
   <div class="app-shell">
@@ -20,13 +20,23 @@
         </div>
       </div>
       <div class="top-actions">
-        <span class="status-pill"><span class="status-dot"></span>本地离线</span>
+        <span class="status-pill status-pill-service" id="serviceStatus" data-state="checking" title="正在检测本地服务连接状态…"><span class="status-dot"></span><span id="serviceStatusText">检查本地服务…</span></span>
         <span class="status-pill status-pill-model" id="activeModelBadge" hidden></span>
         <span class="status-pill status-pill-adult">ADULT 18+</span>
-        <button class="btn btn-ghost btn-small" id="modelSettingsBtn" type="button">模型设置</button>
+        <span class="status-pill status-pill-project" id="activeProjectBadge" hidden></span>
+        <button class="btn btn-ghost btn-small" id="saveProjectBtn" type="button">保存项目</button>
         <button class="btn btn-ghost btn-small" id="resetBtn" type="button">重置</button>
       </div>
     </header>
+
+    <div class="service-banner" id="serviceBanner" role="alert" aria-live="assertive" hidden>
+      <span class="service-banner-icon" aria-hidden="true">!</span>
+      <div class="service-banner-copy">
+        <strong>服务中断</strong>
+        <span id="serviceBannerText">无法连接本地服务。命令行窗口已关闭或服务端口已停止监听；当前页面仍可继续编辑，但刷新或重新打开前请先重新运行启动脚本（端口 16678）。</span>
+      </div>
+      <button class="btn btn-ghost btn-small" id="serviceRetryBtn" type="button">立即重试</button>
+    </div>
 
     <section class="stepper-shell" aria-label="构建步骤">
       <nav class="stepper" id="stepper"></nav>
@@ -34,6 +44,31 @@
     </section>
 
     <main class="layout">
+      <aside class="project-rail" aria-label="项目管理">
+        <div class="rail-head">
+          <span class="rail-mark" aria-hidden="true">P</span>
+          <div>
+            <p class="eyebrow">PROJECTS</p>
+            <strong>项目管理</strong>
+          </div>
+        </div>
+        <div class="rail-current">
+          <span class="rail-current-label">当前项目</span>
+          <strong id="railProjectName">未选择项目</strong>
+          <span class="rail-current-file" id="railProjectFile">尚未保存配置</span>
+        </div>
+        <nav class="rail-nav" aria-label="项目操作">
+          <button class="rail-btn" id="newProjectBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">+</span><span>新建项目</span></button>
+          <button class="rail-nav-btn" id="openProjectBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">▤</span><span>打开项目</span></button>
+          <button class="rail-nav-btn" id="deleteProjectBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">×</span><span>删除项目</span></button>
+          <button class="rail-nav-btn" id="railModelSettingsBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">⚙</span><span>模型设置</span></button>
+        </nav>
+        <div class="rail-foot">
+          <p>项目保存在应用目录下的 <code>Proj/</code></p>
+          <p class="rail-foot-note">项目操作需要本地服务在线。</p>
+        </div>
+      </aside>
+
       <section class="main-panel" aria-live="polite">
         <div class="panel-head" id="panelHead">
           <p class="panel-kicker" id="panelKicker"></p>
@@ -65,7 +100,7 @@
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">参考关系</span><span class="field-hint">决定哪些内容需要锁定</span></div>
+                <div><span class="field-label">参考关系</span><span class="field-hint">决定参考图如何参与生成（所有选项均可自由选择）</span></div>
               </div>
               <div class="choice-grid choice-grid-2" id="refModeGrid"></div>
               <div class="ref-note" id="refModeNote"></div>
@@ -78,6 +113,7 @@
               </div>
               <p class="field-note" id="recognitionNote">有参考图时按图识别，无图时按舞种/场景推断；自动填好参考帧景别、姿态、主景别、起始姿态和分镜景别。</p>
               <div class="recognition-values" id="recognitionValues"></div>
+              <div class="llm-trace-slot" id="recognitionTrace" data-llm-trace="recognition" hidden></div>
             </div>
 
             <div class="two-col" id="firstFrameFields" hidden>
@@ -155,45 +191,74 @@
 
           <!-- 03 · LOOK -->
           <section class="step-panel" data-step="2" hidden>
+            <div class="look-section-nav" aria-label="造型分组快速定位">
+              <span class="look-section-nav-label">造型分组</span>
+              <button type="button" class="pill" data-look-jump="outfitGroup">服装</button>
+              <button type="button" class="pill" data-look-jump="hairGroup">发型</button>
+              <button type="button" class="pill" data-look-jump="makeupGroup">妆容</button>
+              <button type="button" class="pill" data-look-jump="bodyGroup">身材</button>
+            </div>
             <div class="lock-banner" id="lookLock" hidden>
               <div>
-                <strong>参考帧模式已锁定造型</strong>
-                <span>当前参考模式从参考帧继承人物外观、发型和服装；要重新造型，请改用角色参考。</span>
+                <strong>参考帧模式可自由修改造型</strong>
+                <span>不再锁定：服装、发型、妆容、身材、场景与镜头设置都可以自由选择，并写入提示词。</span>
               </div>
               <button class="btn btn-small btn-ghost" type="button" data-action="switch-character">改用角色参考</button>
             </div>
 
-            <div class="field-group">
+            <div class="field-group" id="outfitGroup">
               <div class="field-head">
-                <div><span class="field-label">服装</span><span class="field-hint">一套主造型，最多两个配饰；可选「自定义」</span></div>
+                <div><span class="field-label">服装</span><span class="field-hint">描述完整的一套主造型；可选「自定义」或「与参考图一致」</span></div>
               </div>
               <div class="choice-grid choice-grid-3" id="outfitGrid"></div>
               <div class="custom-entry" id="outfitCustomBox" hidden>
                 <span class="custom-entry-label">自定义服装描述（会直接写入 H3 提示词）</span>
-                <input class="txt-input" type="text" id="outfitCustomInput" data-custom-input="outfitCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：a fitted black stage bodysuit with structured seams and knee-high boots">
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="outfitCustomInput" data-custom-input="outfitCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：a fitted black stage bodysuit with structured seams and knee-high boots">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="outfit">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
               </div>
             </div>
 
-            <div class="field-group">
+            <div class="field-group" id="hairGroup">
               <div class="field-head">
-                <div><span class="field-label">发型</span><span class="field-hint">写清楚运动时头发如何跟随；可选「自定义」</span></div>
+                <div><span class="field-label">发型</span><span class="field-hint">写清楚运动时头发如何跟随；可选「自定义」或「与参考图一致」</span></div>
               </div>
               <div class="choice-grid" id="hairGrid"></div>
               <div class="custom-entry" id="hairCustomBox" hidden>
                 <span class="custom-entry-label">自定义发型描述（会直接写入 H3 提示词）</span>
-                <input class="txt-input" type="text" id="hairCustomInput" data-custom-input="hairCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：long wavy black hair tied in a high ponytail">
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="hairCustomInput" data-custom-input="hairCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：long wavy black hair tied in a high ponytail">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="hair">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
               </div>
             </div>
 
-            <div class="field-group">
+            <div class="field-group" id="makeupGroup">
               <div class="field-head">
-                <div><span class="field-label">妆容</span><span class="field-hint">一个主妆效 + 一个唇色；可选「自定义」</span></div>
+                <div><span class="field-label">妆容</span><span class="field-hint">一个主妆效 + 一个唇色；可选「自定义」或「与参考图一致」</span></div>
               </div>
               <div class="choice-grid" id="makeupGrid"></div>
               <div class="custom-entry" id="makeupCustomBox" hidden>
                 <span class="custom-entry-label">自定义妆容描述（会直接写入 H3 提示词）</span>
-                <input class="txt-input" type="text" id="makeupCustomInput" data-custom-input="makeupCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：dewy skin, soft pink blush and glossy rose lips">
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="makeupCustomInput" data-custom-input="makeupCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：dewy skin, soft pink blush and glossy rose lips">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="makeup">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
               </div>
+            </div>
+
+            <div class="field-group" id="bodyGroup">
+              <div class="field-head">
+                <div><span class="field-label">身材</span><span class="field-hint">配置舞者的身型、手臂、胸部、腰部、胯部、臀部与腿长；也可选「与参考图一致」</span></div>
+              </div>
+              <div class="body-mode-row pill-row" id="bodyModeRow"></div>
+              <p class="field-note" id="bodyModeNote"></p>
+              <div class="body-params" id="bodyParams"></div>
+              <p class="body-preview" id="bodyPreview"></p>
             </div>
           </section>
 
@@ -201,42 +266,54 @@
           <section class="step-panel" data-step="3" hidden>
             <div class="lock-banner" id="stageLock" hidden>
               <div>
-                <strong>参考帧模式已锁定场景与光线</strong>
-                <span>当前参考模式的环境、灯光和色调从参考帧继承；要重新布景，请改用角色参考。</span>
+                <strong>参考帧模式可自由修改场景与光线</strong>
+                <span>不再锁定：场景、灯光与色调都可以自由选择，并写入提示词。</span>
               </div>
               <button class="btn btn-small btn-ghost" type="button" data-action="switch-character">改用角色参考</button>
             </div>
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">场景</span><span class="field-hint">选一个场景，不要在一次生成里换景；可选「自定义」</span></div>
+                <div><span class="field-label">场景</span><span class="field-hint">选一个场景，不要在一次生成里换景；可选「自定义」或「与参考图一致」</span></div>
               </div>
               <div class="choice-grid choice-grid-3" id="sceneGrid"></div>
               <div class="custom-entry" id="sceneCustomBox" hidden>
                 <span class="custom-entry-label">自定义场景描述（会直接写入 H3 提示词）</span>
-                <input class="txt-input" type="text" id="sceneCustomInput" data-custom-input="sceneCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：a neon-lit rooftop at night with wet concrete and city bokeh">
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="sceneCustomInput" data-custom-input="sceneCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：a neon-lit rooftop at night with wet concrete and city bokeh">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="scene">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
               </div>
             </div>
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">灯光</span><span class="field-hint">一个主光方向，最多加一点轮廓光；可选「自定义」</span></div>
+                <div><span class="field-label">灯光</span><span class="field-hint">描述主光方向与轮廓光；可选「自定义」或「与参考图一致」</span></div>
               </div>
               <div class="choice-grid choice-grid-3" id="lightingGrid"></div>
               <div class="custom-entry" id="lightingCustomBox" hidden>
                 <span class="custom-entry-label">自定义灯光描述（会直接写入 H3 提示词）</span>
-                <input class="txt-input" type="text" id="lightingCustomInput" data-custom-input="lightingCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：warm key light from the left, soft magenta rim light behind her">
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="lightingCustomInput" data-custom-input="lightingCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：warm key light from the left, soft magenta rim light behind her">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="lighting">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
               </div>
             </div>
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">色调</span><span class="field-hint">颜色不超过三个主色；可选「自定义」</span></div>
+                <div><span class="field-label">色调</span><span class="field-hint">颜色不超过三个主色；可选「自定义」或「与参考图一致」</span></div>
               </div>
               <div class="choice-grid" id="colorGrid"></div>
               <div class="custom-entry" id="colorCustomBox" hidden>
                 <span class="custom-entry-label">自定义色调描述（会直接写入 H3 提示词）</span>
-                <input class="txt-input" type="text" id="colorCustomInput" data-custom-input="colorCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：teal and amber palette, soft film grain, low saturation">
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="colorCustomInput" data-custom-input="colorCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：teal and amber palette, soft film grain, low saturation">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="color">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
               </div>
             </div>
           </section>
@@ -245,15 +322,15 @@
           <section class="step-panel" data-step="4" hidden>
             <div class="lock-banner" id="cameraLock" hidden>
               <div>
-                <strong>参考帧模式已锁定构图与角度</strong>
-                <span>当前参考模式从参考帧继承构图；分镜里仍可为每一镜选择运镜。</span>
+                <strong>参考帧模式可自由修改构图与角度</strong>
+                <span>不再锁定：景别、角度、主运镜与焦段都可以自由选择，并写入提示词。</span>
               </div>
               <button class="btn btn-small btn-ghost" type="button" data-action="switch-character">改用角色参考</button>
             </div>
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">主景别 / 可见范围</span><span class="field-hint">AI 自动识别 · 决定哪些动作能写</span></div>
+                <div><span class="field-label">主景别</span><span class="field-hint">AI 自动识别 · 可自由选择，不再限制动作与运镜</span></div>
               </div>
               <p class="auto-value" id="framingAuto"></p>
               <details class="manual-detail">
@@ -265,30 +342,54 @@
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">主镜机位</span><span class="field-hint">分镜会在主镜头基础上安排每镜运镜</span></div>
+                <div><span class="field-label">主镜机位</span><span class="field-hint">分镜会在主镜头基础上安排每镜运镜；可选「自定义」</span></div>
               </div>
               <div class="choice-grid" id="angleGrid"></div>
+              <div class="custom-entry" id="angleCustomBox" hidden>
+                <span class="custom-entry-label">自定义机位角度（会直接写入 H3 提示词）</span>
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="angleCustomInput" data-custom-input="angleCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：slightly low angle, three-quarter view from camera left">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="angle">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
+              </div>
             </div>
 
             <div class="field-group" id="cameraMoveGroup">
               <div class="field-head">
-                <div><span class="field-label">主运镜</span><span class="field-hint">只选一个镜头运动</span></div>
+                <div><span class="field-label">主运镜</span><span class="field-hint">只选一个镜头运动；会应用到第 1 镜，可选「自定义」</span></div>
               </div>
               <div class="choice-grid" id="cameraGrid"></div>
+              <div class="custom-entry" id="cameraCustomBox" hidden>
+                <span class="custom-entry-label">自定义主运镜（会直接写入 H3 提示词）</span>
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="cameraCustomInput" data-custom-input="cameraCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：slow dolly-in from the waist up, then a gentle orbit to her left">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="camera">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
+              </div>
               <p class="field-note" id="cameraNote"></p>
             </div>
 
             <div class="field-group">
-              <div class="field-head"><span class="field-label">焦段</span></div>
+              <div class="field-head"><span class="field-label">焦段</span><span class="field-hint">可选「自定义焦段」</span></div>
               <select id="lensSelect" class="select" aria-label="焦段"></select>
+              <div class="custom-entry" id="lensCustomBox" hidden>
+                <span class="custom-entry-label">自定义焦段（会直接写入 H3 提示词）</span>
+                <div class="custom-entry-row">
+                  <input class="txt-input" type="text" id="lensCustomInput" data-custom-input="lensCustom" maxlength="200" autocomplete="off" placeholder="建议英文，例：35mm lens with gentle perspective compression, shallow depth of field">
+                  <button class="btn btn-small btn-ghost custom-save-btn" type="button" data-custom-save="lens">保存</button>
+                </div>
+                <div class="custom-saved-list" hidden></div>
+              </div>
             </div>
           </section>
 
-          <!-- 06 · MOTION -->
-          <section class="step-panel" data-step="5" hidden>
+          <!-- 07 · MOTION -->
+          <section class="step-panel" data-step="6" hidden>
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">导演模板</span><span class="field-hint">一键设置舞种、时长、BPM 和动作链</span></div>
+                <div><span class="field-label">导演模板</span><span class="field-hint">只设置动作风格（舞种、BPM、动作链），不改视频时长</span></div>
               </div>
               <div class="choice-grid choice-grid-2" id="presetGrid"></div>
             </div>
@@ -330,8 +431,8 @@
             </label>
           </section>
 
-          <!-- 07 · STORYBOARD -->
-          <section class="step-panel" data-step="6" hidden>
+          <!-- 06 · STORYBOARD -->
+          <section class="step-panel" data-step="5" hidden>
             <div class="field-group">
               <div class="field-head">
                 <div><span class="field-label">分镜结构</span><span class="field-hint">先拆镜，再按 H3 时间线写提示词</span></div>
@@ -342,7 +443,7 @@
 
             <div class="field-group" id="storyboardCountRow">
               <div class="field-head">
-                <div><span class="field-label">镜头数量</span><span class="field-hint">每 4–5 秒一个动作节拍更稳</span></div>
+                <div><span class="field-label">镜头数量</span><span class="field-hint">镜头数决定下一步动作库上限（每镜 1–2 个动作）</span></div>
               </div>
               <div class="pill-row" id="storyboardCountGrid"></div>
             </div>
@@ -395,6 +496,25 @@
     </main>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 项目管理中心 -->
+  <div class="modal-overlay" id="projectModal" hidden>
+    <div class="modal modal-project" role="dialog" aria-modal="true" aria-labelledby="projectModalTitle">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">PROJECTS · 本地项目</p>
+          <h2 id="projectModalTitle">项目管理</h2>
+          <p class="modal-sub" id="projectModalSub">项目配置保存在应用目录下的 Proj 文件夹。</p>
+        </div>
+        <button class="btn btn-ghost btn-small" id="closeProjectModal" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body" id="projectModalBody"></div>
+      <div class="modal-foot">
+        <p class="field-note" id="projectModalFoot">缺少 *-config.md 的文件夹会标注为「缺少配置」，无法直接加载。</p>
+        <button class="btn btn-primary btn-small" id="doneProjectModal" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
 
   <!-- 模型设置中心 -->
   <div class="modal-overlay" id="modelSettingsModal" hidden>
@@ -480,6 +600,7 @@
                 <button class="btn btn-ghost btn-small" id="clearKeyBtn" type="button">清除密钥</button>
                 <button class="btn btn-danger btn-small" id="removeProviderBtn" type="button">删除</button>
               </div>
+              <div class="llm-trace-slot" id="settingsTrace" data-llm-trace="settings" hidden></div>
               <div class="provider-status" id="providerStatus" hidden></div>
             </div>
 
@@ -506,11 +627,15 @@
     </div>
   </div>
 
-  <script src="assets/data.js"></script>
-  <script src="assets/prompt-engine.js"></script>
-  <script src="assets/llm-settings.js"></script>
-  <script src="assets/llm-client.js"></script>
-  <script src="assets/visual-recognizer.js"></script>
-  <script src="assets/app.js"></script>
+  <script src="assets/data.js?v=20261217e"></script>
+  <script src="assets/prompt-engine.js?v=20261217e"></script>
+  <script src="assets/custom-library.js?v=20261217e"></script>
+  <script src="assets/project-manager.js?v=20261217e"></script>
+  <script src="assets/llm-settings.js?v=20261217e"></script>
+  <script src="assets/llm-trace.js?v=20261217e"></script>
+  <script src="assets/llm-client.js?v=20261217e"></script>
+  <script src="assets/visual-recognizer.js?v=20261217e"></script>
+  <script src="assets/service-monitor.js?v=20261217e"></script>
+  <script src="assets/app.js?v=20261217e"></script>
 </body>
 </html>

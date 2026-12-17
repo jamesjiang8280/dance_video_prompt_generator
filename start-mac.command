@@ -9,9 +9,10 @@ cd "$(dirname "$0")"
 
 PORT=16678
 
-# 没有 python3 时，退化为直接用默认浏览器打开静态页面（项目本身完全离线）。
+# 没有 python3 时，退化为直接用默认浏览器打开静态页面（此时无法使用项目管理）。
 if ! command -v python3 >/dev/null 2>&1; then
   echo "未检测到 python3，将直接用默认浏览器打开 index.html。"
+  echo "注意：新建/打开/删除/保存项目需要本地服务，请安装 python3 后重新运行本脚本。"
   open "index.html"
   exit 0
 fi
@@ -40,7 +41,7 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-python3 -m http.server "$PORT" --bind 127.0.0.1 >/dev/null 2>&1 &
+python3 server.py "$PORT" >/dev/null 2>&1 &
 SERVER_PID=$!
 
 # 等待服务就绪，再打开浏览器。

@@ -15,6 +15,7 @@ if errorlevel 1 (
 )
 if errorlevel 1 (
   echo 未检测到 Python，将直接用默认浏览器打开 index.html。
+  echo 注意：新建/打开/删除/保存项目需要本地服务，请安装 Python 后重新运行本脚本。
   start "" "%ROOT%index.html"
   exit /b 0
 )
@@ -39,4 +40,4 @@ echo.
 REM 稍等片刻再打开浏览器，确保服务已就绪
 start "" /min powershell -NoProfile -Command "Start-Sleep -Milliseconds 800; Start-Process 'http://127.0.0.1:%PORT%/index.html'"
 
-%PY% -m http.server %PORT% --bind 127.0.0.1
+%PY% "%ROOT%server.py" %PORT%

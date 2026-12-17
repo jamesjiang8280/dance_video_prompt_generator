@@ -87,7 +87,7 @@
   }
 
   function defaultSettings() {
-    return { providers: [], activeProviderId: '', activeModel: '', temperature: 0.7, maxTokens: 2048 };
+    return { providers: [], activeProviderId: '', activeModel: '', temperature: 0.7, maxTokens: 8192 };
   }
 
   function normalizeProvider(raw) {
@@ -119,7 +119,9 @@
     settings.temperature = Number(settings.temperature);
     if (!isFinite(settings.temperature)) settings.temperature = 0.7;
     settings.maxTokens = Number(settings.maxTokens);
-    if (!isFinite(settings.maxTokens) || settings.maxTokens < 128) settings.maxTokens = 2048;
+    if (!isFinite(settings.maxTokens) || settings.maxTokens < 128) settings.maxTokens = 8192;
+    // 旧默认值 2048 会被思考型模型（如 deepseek-flash）全部耗在推理上导致正文为空，自动迁移。
+    if (settings.maxTokens === 2048) settings.maxTokens = 8192;
     return settings;
   }
 
