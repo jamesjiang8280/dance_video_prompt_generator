@@ -1,7 +1,7 @@
 #!/bin/bash
 # 热舞提示词工坊 · macOS 一键启动脚本
 # 双击运行即可；关闭弹出的终端窗口即停止本地服务。
-# 固定使用 16678 端口；若该端口已被占用，脚本会拒绝启动并提示先关闭占用进程。
+# 固定使用 16678 端口；若该端口已被占用，脚本会自动关闭占用进程后继续启动。
 
 set -euo pipefail
 
@@ -17,16 +17,41 @@ if ! command -v python3 >/dev/null 2>&1; then
   exit 0
 fi
 
-# 端口占用检测：端口固定，不允许自动顺延。已占用则拒绝启动。
-if lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-  echo "错误：端口 ${PORT} 已被占用，无法启动新服务。" >&2
-  echo "" >&2
-  echo "当前占用 ${PORT} 端口的进程：" >&2
-  lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >&2
-  echo "" >&2
-  echo "请先关闭占用该端口的进程，再重新运行本脚本：" >&2
-  echo "  kill \$(lsof -ti TCP:${PORT} -sTCP:LISTEN)" >&2
-  exit 1
+# 端口占用检测：端口固定，不允许自动顺延。若被占用，先关闭占用进程再启动。
+OCCUPYING_PIDS="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+if [[ -n "$OCCUPYING_PIDS" ]]; then
+  echo "检测到端口 ${PORT} 已被占用，正在关闭占用进程..."
+  lsof -nP -iTCP:"$PORT" -sTCP:LISTEN || true
+
+  while IFS= read -r pid; do
+    [[ -n "$pid" ]] || continue
+    kill "$pid" 2>/dev/null || true
+  done <<< "$OCCUPYING_PIDS"
+
+  for _ in $(seq 1 20); do
+    OCCUPYING_PIDS="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+    if [[ -z "$OCCUPYING_PIDS" ]]; then
+      break
+    fi
+    sleep 0.2
+  done
+
+  if [[ -n "$OCCUPYING_PIDS" ]]; then
+    echo "占用进程未响应，正在强制关闭..." >&2
+    while IFS= read -r pid; do
+      [[ -n "$pid" ]] || continue
+      kill -9 "$pid" 2>/dev/null || true
+    done <<< "$OCCUPYING_PIDS"
+    sleep 0.5
+    OCCUPYING_PIDS="$(lsof -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true)"
+  fi
+
+  if [[ -n "$OCCUPYING_PIDS" ]]; then
+    echo "错误：无法关闭占用 ${PORT} 端口的进程，请手动处理后重试。" >&2
+    lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >&2 || true
+    exit 1
+  fi
+  echo "占用进程已关闭，继续启动服务。"
 fi
 
 URL="http://127.0.0.1:${PORT}/index.html"

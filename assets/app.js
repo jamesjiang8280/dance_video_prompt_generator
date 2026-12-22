@@ -10,7 +10,23 @@
   const ENGINE = window.PromptEngine;
   const STORAGE_KEY = 'h3-storyboard-studio-v2';
   const PROJECT_KEY = 'h3-active-project-v1';
+  const APP_VERSION = '0.1.0';
+  const BUILD_STAMP = '20261222t';
+  const GITHUB_REPO = 'jamesjiang8280/dance_video_prompt_generator';
+  const GITHUB_API = 'https://api.github.com/repos/' + GITHUB_REPO;
+  const VERSION_CACHE_KEY = 'h3-version-check-v1';
   const BPM_OPTIONS = [70, 80, 85, 90, 100, 105, 110, 115, 120, 125, 130];
+
+  const ASPECT_NAMES = {
+    '1:1': 'Square（方形）',
+    '2:3': 'Portrait Photo（竖构图）',
+    '3:2': 'Photo（横构图）',
+    '3:4': 'Portrait Standard（竖版）',
+    '4:3': 'Standard（横版）',
+    '9:16': 'Portrait Widescreen（竖屏宽幅）',
+    '16:9': 'Widescreen（横屏宽幅）',
+    '21:9': 'Ultrawide（超宽银幕）'
+  };
 
   const NEED_LABEL = { close: '特写', waist: '半身', knee: '膝上', full: '全身' };
 
@@ -67,8 +83,8 @@
     {
       short: '气质', kicker: 'STEP 02 / MOOD',
       title: '选一个舞种和她的气场',
-      desc: '舞种决定推荐动作、BPM 和音乐；辣度只改变语气、眼神与镜头张力，不改变成年边界。',
-      footer: '切换舞种会更新推荐动作；BPM 默认跟随舞种。'
+      desc: '舞种决定推荐动作、BPM 和默认配乐；背景音乐风格可单独选择。视觉气质、辣度与表情是「全局默认」，表情还可在下方或 07 分镜逐镜覆盖。辣度只改变语气、眼神与镜头张力，不改变成年边界。',
+      footer: '切换舞种会更新推荐动作；BPM 与音乐风格默认跟随舞种，可单独调整。'
     },
     {
       short: '造型', kicker: 'STEP 03 / LOOK',
@@ -84,23 +100,21 @@
     },
     {
       short: '镜头', kicker: 'STEP 05 / CAMERA',
-      title: '定下主景别与主运镜',
-      desc: '主景别、机位角度、主运镜与焦段全部可自由选择；分镜步骤会在此基础上安排每一镜的景别与运镜。',
-      footer: '所有景别与运镜都可搭配，选择结果直接写入提示词。'
+      title: '定下主景别与主运镜的全局默认',
+      desc: '主景别、机位角度、主运镜、速度与焦段均可自由选择；主景别 / 主运镜 / 速度是「全局默认」，可一键套用到全部镜头，也可保留 07 分镜的逐镜设置。',
+      footer: '所有景别与运镜都可搭配；逐镜精修集中在 07 分镜的镜头卡里。'
     },
     {
-      short: '分镜',
-      kicker: 'STEP 06 / STORYBOARD',
-      title: '先拆好分镜时间线',
-      desc: '选结构和镜头数，再逐镜调整景别、运镜、站位与交接。镜头数决定下一步动作库的可选上限：每镜 1–2 个动作，最多 镜头数 × 2 个。',
-      footer: '每次切镜都要带来新主体、新空间或新状态；下一步按镜头数上限选动作。'
+      short: '动作', kicker: 'STEP 06 / MOTION',
+      title: '先选全局动作池（上限由镜头数决定）',
+      desc: '选导演模板或自由组合动作：可选数量按分镜镜头数设置（每镜 1–2 个动作，最多 镜头数 × 2 个）。这里的动作是全局动作池，选定后会自动填入 07 分镜的镜头卡，再到 07 逐镜精修中调整每镜动作。导演模板只设置动作风格（舞种、BPM 与动作链），不改视频时长。',
+      footer: '动作在 07 分镜的镜头卡中按镜安排；视频时长沿用步骤 01 的选择。'
     },
     {
-      short: '动作',
-      kicker: 'STEP 07 / MOTION',
-      title: '按分镜上限选动作',
-      desc: '选导演模板或自由组合动作：可选数量按分镜镜头数设置（每镜 1–2 个动作，最多 镜头数 × 2 个）。导演模板只设置动作风格（舞种、BPM 与动作链），不改视频时长。',
-      footer: '每个镜头安排 1–2 个动作；视频时长沿用步骤 01 的选择。'
+      short: '分镜', kicker: 'STEP 07 / STORYBOARD',
+      title: '逐镜精修：每张镜头卡配完该镜所有字段',
+      desc: '选结构与镜头数，再在每张镜头卡完成逐镜精修：景别、运镜、表情、速度、站位、转场与动作。镜头数决定上一步动作库上限（每镜 1–2 个动作，最多 镜头数 × 2 个）；缩小镜头数会裁掉超出上限的动作，并在提示中列出被移除的动作。',
+      footer: '每次切镜都要带来新主体、新空间或新状态；动作已在 06 选好，这里逐镜安排。'
     },
     {
       short: '提示词', kicker: 'STEP 08 / PROMPT',
@@ -118,13 +132,129 @@
   let pendingRefSlot = null;
   let activeProject = loadActiveProject();
   let projectModalMode = '';
+  // gate: no local project (or no active project / service offline) blocks the workspace
+  let projectGate = { state: 'checking', count: 0, error: '' };
+  let projectCheckSeq = 0;
   const refImages = {
     first: null,
     last: null,
     character: null
   };
+  // Reference audio lives only in memory (blob URL); config stores metadata only.
+  let audioRefBlobUrl = '';
+  // Motion-reference video is also memory-only; config keeps name/duration only.
+  let videoMotionUrl = '';
+  // Lead performer reference image for video_motion mode; memory-only blob URL.
+  let videoSubjectUrl = '';
+  // Style-recognition clip + decoded buffer live only in memory (never saved).
+  let musicRecBlobUrl = '';
+  let musicRecAudioBuffer = null;
+  let recognizingMusic = false;
 
   const $ = function (id) { return document.getElementById(id); };
+
+  /* ----------------- global default / per-shot sync ---------------- */
+
+  // 02 表情、05 主景别 / 主运镜 / 速度是「全局默认」。07 的镜头卡可以逐镜覆盖；
+  // 修改全局值后若仍有镜头不跟随，就在字段下方给「仅改全局默认 / 全部套用新全局值」
+  // 两个选择，并提供常驻的批量套用按钮。
+  let pendingGlobalChoice = '';
+  const GLOBAL_SYNC = [
+    {
+      key: 'expression', label: '表情', choiceId: 'expressionChoice',
+      differs: function (shot) { return Boolean(shot.expressionId && shot.expressionId !== 'auto'); },
+      describe: function (count) { return count + ' 个镜头单独设置了表情，不跟随全局默认'; },
+      apply: function (shot) { shot.expressionId = 'auto'; },
+      valueLabel: function () {
+        const item = ENGINE.getExpressions().find(function (x) { return x.id === state.expressionId; });
+        return item ? item.name : '跟随辣度';
+      },
+      toast: function (count) { return '已将全局表情套用到全部镜头（清除 ' + count + ' 个单独设置）'; }
+    },
+    {
+      key: 'framing', label: '景别', choiceId: 'framingChoice',
+      differs: function (shot) { return shot.framing !== state.framing; },
+      describe: function (count) { return count + ' 个镜头的景别与全局主景别不同'; },
+      apply: function (shot) { shot.framing = state.framing; },
+      valueLabel: function () { const item = ENGINE.getFraming(state.framing); return item ? item.name : '—'; },
+      toast: function (count) { return '已将主景别套用到全部镜头（更新 ' + count + ' 个镜头）'; }
+    },
+    {
+      key: 'camera', label: '运镜', choiceId: 'cameraChoice',
+      differs: function (shot) { return shot.cameraId !== state.cameraId; },
+      describe: function (count) { return count + ' 个镜头的运镜与全局主运镜不同'; },
+      apply: function (shot) { shot.cameraId = state.cameraId; },
+      valueLabel: function () {
+        if (state.cameraId === 'custom') return '自定义运镜';
+        const item = ENGINE.getCamera(state.cameraId);
+        return item ? item.name : '—';
+      },
+      toast: function (count) { return '已将主运镜套用到全部镜头（更新 ' + count + ' 个镜头）'; }
+    },
+    {
+      key: 'speed', label: '速度', choiceId: 'speedChoice',
+      differs: function (shot) { return Boolean(shot.speedId && shot.speedId !== 'auto'); },
+      describe: function (count) { return count + ' 个镜头单独设置了运镜速度，不跟随全局默认'; },
+      apply: function (shot) { shot.speedId = 'auto'; },
+      valueLabel: function () {
+        const item = ENGINE.getShotSpeeds().find(function (x) { return x.id === state.cameraSpeedId; });
+        return item ? item.name : '自动';
+      },
+      toast: function (count) { return '已将全局运镜速度套用到全部镜头（清除 ' + count + ' 个单独设置）'; }
+    }
+  ];
+
+  function globalSyncConfig(key) {
+    return GLOBAL_SYNC.find(function (item) { return item.key === key; }) || null;
+  }
+
+  function globalShotList() {
+    return state.storyboard && Array.isArray(state.storyboard.shots) ? state.storyboard.shots : [];
+  }
+
+  function globalSyncCount(config) {
+    return globalShotList().filter(function (shot) { return config.differs(shot); }).length;
+  }
+
+  function noteGlobalChange(key) {
+    if (!globalSyncConfig(key)) return;
+    pendingGlobalChoice = key;
+  }
+
+  function renderGlobalChoices() {
+    GLOBAL_SYNC.forEach(function (config) {
+      const box = $(config.choiceId);
+      if (!box) return;
+      if (pendingGlobalChoice !== config.key) { box.hidden = true; box.innerHTML = ''; return; }
+      const count = globalSyncCount(config);
+      if (!count) { box.hidden = true; box.innerHTML = ''; return; }
+      box.hidden = false;
+      box.innerHTML =
+        '<div class="global-choice-copy"><strong>已更新全局' + esc(config.label) + '：' + esc(config.valueLabel()) + '</strong>' +
+          '<span>' + esc(config.describe(count)) + '</span></div>' +
+        '<div class="global-choice-actions">' +
+          '<button class="btn btn-small btn-ghost" type="button" data-global-choice="keep" data-global-field="' + esc(config.key) + '">仅改全局默认</button>' +
+          '<button class="btn btn-small btn-primary" type="button" data-global-choice="apply" data-global-field="' + esc(config.key) + '">全部套用新全局值</button>' +
+        '</div>';
+    });
+  }
+
+  function applyGlobalToAllShots(key) {
+    const config = globalSyncConfig(key);
+    if (!config) return;
+    const shots = globalShotList();
+    if (!shots.length) return;
+    const count = globalSyncCount(config);
+    if (!count) {
+      pendingGlobalChoice = '';
+      render();
+      showToast('全部镜头当前已与全局' + config.label + '一致');
+      return;
+    }
+    shots.forEach(function (shot) { config.apply(shot); });
+    pendingGlobalChoice = '';
+    sync({ toast: config.toast(count) });
+  }
 
   /* ---------------------- LLM conversation trace -------------------- */
 
@@ -165,6 +295,20 @@
       });
     });
     syncTraceTicker();
+  }
+
+  // Project context switch must not leak model conversations (including the
+  // expanded reasoning text) from one project into another.
+  function clearProjectTraces() {
+    if (!window.LLMTrace) {
+      document.querySelectorAll('[data-llm-trace]').forEach(function (slot) {
+        slot.innerHTML = '';
+        slot.hidden = true;
+      });
+      return;
+    }
+    window.LLMTrace.resetAll();
+    refreshLlmTraces();
   }
 
   function revealTraceSlot(id) {
@@ -235,7 +379,7 @@
       const reasonText = status.reason && status.reason !== '无法连接' ? '：' + status.reason : '';
       bannerText.textContent = '无法连接本地服务' + (status.origin ? '（' + status.origin + '）' : '') +
         reasonText +
-        '。命令行窗口已关闭或本地服务端口已停止监听；当前页面仍可继续编辑，但刷新或重新打开前请先重新运行启动脚本（端口 16678）。';
+        '。命令行窗口已关闭或本地服务端口已停止监听；新建、打开、保存与删除项目都会失败，请重新运行启动脚本（端口 16678），恢复后会自动重新检测。';
     }
   }
 
@@ -246,6 +390,12 @@
     renderServiceStatus(info);
     if (prev === 'offline' && next === 'online') showToast('本地服务已恢复');
     else if (prev && prev !== 'offline' && next === 'offline') showToast('服务中断：本地服务已停止');
+    if (next === 'online' && projectGate.state === 'offline') {
+      checkLocalProjects();
+    } else if (next === 'offline' && projectGate.state !== 'ready' && projectGate.state !== 'checking') {
+      projectGate = { state: 'offline', count: 0, error: info && info.reason ? info.reason : '无法连接本地服务' };
+      renderProjectGate();
+    }
   }
 
   function saveState() {
@@ -297,11 +447,188 @@
   function requireProjectService() {
     const PM = window.ProjectManager;
     if (!PM) { showToast('项目管理模块未加载'); return false; }
-    if (!PM.isOnline()) {
+    const monitorState = window.ServiceMonitor && typeof window.ServiceMonitor.getState === 'function'
+      ? window.ServiceMonitor.getState().state : '';
+    if (!PM.isOnline() && monitorState !== 'checking') {
       showToast('项目操作需要本地服务在线，请先运行启动脚本');
       return false;
     }
     return true;
+  }
+
+  function isProjectGateBlocked() {
+    return projectGate.state !== 'ready';
+  }
+
+  function projectGateViewModel() {
+    const count = projectGate.count || 0;
+    if (projectGate.state === 'empty') {
+      return {
+        kicker: 'LOCAL PROJECT REQUIRED',
+        title: '请先新建项目',
+        desc: '本地 Proj 文件夹里还没有项目。从 01 目标到 08 提示词的所有配置都会保存在项目里，因此需要先新建一个项目，才能继续操作。',
+        points: [
+          '项目保存在应用目录下的 Proj/ 文件夹，配置文件名为「项目名-日期_时间-config.md」',
+          '创建时会立即写入当前 01–08 步的全部配置，之后可随时用右上角「保存项目」更新',
+          '参考图与音频仅在当前页面生效，不会写入配置，加载项目后重新选择即可'
+        ],
+        actions: [{ action: 'new', label: '＋ 新建项目', primary: true }],
+        note: '新建项目后工作区会自动解锁。'
+      };
+    }
+    if (projectGate.state === 'no-active') {
+      return {
+        kicker: 'SELECT A PROJECT',
+        title: '请先打开或新建项目',
+        desc: '本地已有 ' + count + ' 个项目。打开一个已有项目继续编辑，或新建项目后再继续。',
+        points: [
+          '打开项目会还原 01–08 步完整配置与自定义库',
+          '顶栏「保存项目」只写入当前已打开的项目',
+          '删除项目会移除 Proj/ 下对应文件夹，且不可恢复'
+        ],
+        actions: [
+          { action: 'open', label: '打开已有项目', primary: true },
+          { action: 'new', label: '＋ 新建项目', primary: false }
+        ],
+        note: '创建或加载项目后工作区会自动解锁；参考图与音频需重新选择。'
+      };
+    }
+    if (projectGate.state === 'offline') {
+      const isFile = window.location && window.location.protocol === 'file:';
+      return {
+        kicker: 'LOCAL SERVICE REQUIRED',
+        title: '无法读取本地项目',
+        desc: isFile
+          ? '当前是直接打开 index.html 的本地文件模式，无法读写 Proj 文件夹。请改用 start-mac.command（macOS）或 start.bat（Windows）启动本地服务后再继续。'
+          : '无法连接本地服务，暂时不能确认 Proj 文件夹中的项目。请确认命令行窗口仍在运行（端口 16678），然后点击重试。',
+        points: [
+          '项目的新建、打开、保存与删除都需要本地服务在线',
+          '本地服务恢复后会自动重新检测，无需刷新页面'
+        ],
+        actions: [{ action: 'retry', label: '重试检测', primary: true }],
+        note: projectGate.error ? '错误信息：' + projectGate.error : '启动脚本固定使用端口 16678。'
+      };
+    }
+    return {
+      kicker: 'CHECKING LOCAL PROJECTS',
+      title: '正在检查本地项目…',
+      desc: '正在读取 Proj 文件夹中的项目列表，请稍候。',
+      points: [],
+      actions: [],
+      note: '检查完成后会提示新建或打开项目。'
+    };
+  }
+
+  function syncProjectGateControls() {
+    const locked = isProjectGateBlocked();
+    document.querySelectorAll('.step-tab').forEach(function (tab) {
+      tab.disabled = locked;
+      tab.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      if (locked) tab.tabIndex = -1;
+      else tab.removeAttribute('tabindex');
+    });
+    const prevBtn = $('prevBtn');
+    if (prevBtn) prevBtn.disabled = locked || currentStep === 0;
+    const nextBtn = $('nextBtn');
+    if (nextBtn) {
+      const last = currentStep === STEPS.length - 1;
+      nextBtn.hidden = last;
+      nextBtn.disabled = locked || last;
+    }
+    const generateBtn = $('generateBtn');
+    if (generateBtn) generateBtn.disabled = locked;
+    const resetBtn = $('resetBtn');
+    if (resetBtn) resetBtn.disabled = locked;
+  }
+
+  function renderProjectGate() {
+    const gate = $('projectGate');
+    const blocked = isProjectGateBlocked();
+    document.body.classList.toggle('project-gate-open', blocked);
+    if (gate) {
+      gate.hidden = !blocked;
+      if (blocked) {
+        const vm = projectGateViewModel();
+        gate.setAttribute('aria-label', '项目准入：' + vm.title);
+        gate.innerHTML =
+          '<div class="project-gate-card' + (projectGate.state === 'checking' ? ' is-checking' : '') + '">' +
+            '<div class="project-gate-head">' +
+              '<span class="project-gate-mark" aria-hidden="true">' +
+                (projectGate.state === 'offline' ? '!' : (projectGate.state === 'empty' ? '＋' : 'H3')) +
+              '</span>' +
+              '<div>' +
+                '<p class="eyebrow">' + esc(vm.kicker) + '</p>' +
+                '<h2 id="projectGateTitle">' + esc(vm.title) + '</h2>' +
+              '</div>' +
+            '</div>' +
+            '<p class="project-gate-desc">' + esc(vm.desc) + '</p>' +
+            (vm.points.length ? '<ul class="project-gate-points">' + vm.points.map(function (point) {
+              return '<li>' + esc(point) + '</li>';
+            }).join('') + '</ul>' : '') +
+            (vm.actions.length ? '<div class="project-gate-actions">' + vm.actions.map(function (item) {
+              return '<button class="btn ' + (item.primary ? 'btn-primary' : 'btn-ghost') +
+                '" type="button" data-gate-action="' + esc(item.action) + '">' + esc(item.label) + '</button>';
+            }).join('') + '</div>' : '') +
+            '<p class="project-gate-note">' + esc(vm.note) + '</p>' +
+          '</div>';
+      } else {
+        gate.innerHTML = '';
+      }
+    }
+    syncProjectGateControls();
+  }
+
+  function markProjectReady() {
+    const wasBlocked = isProjectGateBlocked();
+    projectCheckSeq += 1;
+    projectGate = { state: 'ready', count: Math.max(projectGate.count || 0, 1), error: '' };
+    renderProjectGate();
+    if (wasBlocked) {
+      renderFooter();
+      if (currentStep === STEPS.length - 1) renderResult();
+    }
+  }
+
+  async function checkLocalProjects() {
+    const PM = window.ProjectManager;
+    const seq = ++projectCheckSeq;
+    if (!PM) {
+      projectGate = { state: 'offline', count: 0, error: '项目管理模块未加载' };
+      renderProjectGate();
+      return;
+    }
+    projectGate = { state: 'checking', count: projectGate.count || 0, error: '' };
+    renderProjectGate();
+    try {
+      const data = await PM.list();
+      if (seq !== projectCheckSeq) return;
+      const projects = Array.isArray(data && data.projects) ? data.projects : [];
+      if (activeProject) {
+        const matched = projects.find(function (item) {
+          return item.folder === activeProject.folder && item.hasConfig;
+        });
+        if (!matched) {
+          activeProject = null;
+          try { window.localStorage.removeItem(PROJECT_KEY); } catch (error) { /* ignore */ }
+          clearProjectSession();
+          renderActiveProject();
+        } else if (matched.configFile && matched.configFile !== activeProject.configFile) {
+          activeProject = { folder: matched.folder, configFile: matched.configFile };
+          try { window.localStorage.setItem(PROJECT_KEY, JSON.stringify(activeProject)); } catch (error) { /* ignore */ }
+          renderActiveProject();
+        }
+      }
+      if (activeProject) {
+        projectGate = { state: 'ready', count: projects.length, error: '' };
+      } else {
+        projectGate = { state: projects.length ? 'no-active' : 'empty', count: projects.length, error: '' };
+      }
+      renderProjectGate();
+    } catch (error) {
+      if (seq !== projectCheckSeq) return;
+      projectGate = { state: 'offline', count: 0, error: error && error.message ? error.message : String(error) };
+      renderProjectGate();
+    }
   }
 
   function nameOf(lookup, id) {
@@ -309,8 +636,8 @@
     return item && item.name ? item.name : String(id || '');
   }
 
-  function projectSummaryRows() {
-    const s = ENGINE.normalizeState(state);
+  function projectSummaryRows(sourceState) {
+    const s = ENGINE.normalizeState(sourceState || state);
     const refMode = ENGINE.getRefMode(s.refMode);
     const heat = ENGINE.getHeat(s.heat);
     const genre = ENGINE.getGenre(s.genreId);
@@ -328,9 +655,29 @@
     return [
       ['01 目标', s.duration + ' 秒 · ' + s.aspect + ' · ' + (refMode ? refMode.name : '无参考') +
         ' · 参考帧 ' + nameOf(ENGINE.getFraming, s.refFraming) + ' / ' + nameOf(ENGINE.getRefPosture, s.refPosture) +
-        ' · 环境声 ' + (s.includeAudio ? '开启' : '关闭') + ' · 参考图 ' + ((s.multiRefs || []).length) + ' 张'],
+        ' · 环境声 ' + (s.includeAudio ? '开启' : '关闭') + ' · 参考图 ' + ((s.multiRefs || []).length) + ' 张' +
+        (s.refMode === 'video_motion' && s.videoMotionRef && s.videoMotionRef.name
+          ? ' · 动作参考视频 ' + s.videoMotionRef.name : '') +
+        (s.refMode === 'video_motion' && s.videoSubjectRef && s.videoSubjectRef.name
+          ? ' · 人物主角参考 ' + s.videoSubjectRef.name : '')],
       ['02 气质', (genre ? genre.name : s.genreId) + ' · ' + (heat ? heat.name : s.heat) +
-        ' · ' + (expression ? expression.name : s.expressionId) + ' · ' + s.bpm + ' BPM'],
+        ' · ' + (expression ? expression.name : s.expressionId) + ' · ' + s.bpm + ' BPM' +
+        ' · 配乐 ' + (function () {
+          const ms = DATA.musicStyles.find(function (m) { return m.id === s.musicStyleId; }) || {};
+          if (ms.useAudioRef) {
+            return (s.audioRef && s.audioRef.source !== 'none')
+              ? '完全使用参考音频 1（<Audio 1>）'
+              : ms.name + '（未上传，回退跟随舞种） · ' + (s.bgmInstrumental !== false ? '纯音乐' : '可含人声');
+          }
+          const resolved = ENGINE.resolveMusicStyle(s);
+          const name = resolved.custom ? resolved.en : (ms.name || s.musicStyleId);
+          return name + ' · ' + (s.bgmInstrumental !== false ? '纯音乐' : '可含人声');
+        })() +
+        ' · 音频参考 ' + (s.audioRef && s.audioRef.source !== 'none'
+          ? (s.audioRef.purpose === 'bridge' ? '段落衔接' : '跟着跳') + '·' +
+            (s.audioRef.source === 'video' ? '视频提取' : '音频文件') + '（' + (s.audioRef.name || '未命名') + '）' +
+            (s.audioRef.analysis && s.audioRef.analysis.bpm ? ' · 识别 ' + s.audioRef.analysis.bpm + ' BPM' : '')
+          : '无')],
       ['03 造型', nameOf(ENGINE.getOutfit, s.outfitId) + ' / ' + nameOf(ENGINE.getHair, s.hairId) +
         ' / ' + nameOf(ENGINE.getMakeup, s.makeupId) + (body.summary ? ' · ' + body.summary : '')],
       ['04 舞台', nameOf(ENGINE.getScene, s.sceneId) + ' / ' + nameOf(ENGINE.getLighting, s.lightingId) +
@@ -339,29 +686,35 @@
         ' · ' + nameOf(ENGINE.getAngle, ENGINE.getEffectiveAngle(s)) +
         ' · ' + nameOf(ENGINE.getCamera, ENGINE.getEffectiveCamera(s)) +
         ' · ' + nameOf(ENGINE.getLens, ENGINE.getEffectiveLens(s))],
-      ['06 分镜', s.storyboard.shotCount + ' 镜 · ' + (template ? template.name : '') + (shots ? ' · ' + shots : '')],
-      ['07 动作', moves + ' · ' + nameOf(ENGINE.getStartPose, s.startPoseId) +
+      ['06 动作', moves + ' · ' + nameOf(ENGINE.getStartPose, s.startPoseId) +
         ' · 结尾定格 ' + (s.finalHold ? '开' : '关') + (preset ? ' · 模板 ' + preset.name : '')],
+      ['07 分镜', s.storyboard.shotCount + ' 镜 · ' + (template ? template.name : '') + (shots ? ' · ' + shots : '')],
       ['08 提示词', '按以上配置重新生成 · ' + s.storyboard.shotCount + ' 段时间线 · ' + (s.aspect)]
     ];
   }
 
-  function projectResultText() {
-    const result = currentStep === STEPS.length - 1 && lastResult ? lastResult : ENGINE.generate(state);
+  function projectResultText(sourceState, options) {
+    const config = options || {};
+    const target = sourceState || state;
+    const result = config.fresh
+      ? ENGINE.generate(target)
+      : (currentStep === STEPS.length - 1 && lastResult ? lastResult : ENGINE.generate(target));
     if (!result) return '';
     let text = 'English · H3\n' + (result.en && result.en.text ? result.en.text : '') +
       '\n\n中文分镜稿\n' + (result.zh && result.zh.text ? result.zh.text : '');
-    if (aiResultText) text += '\n\nAI 优化版\n' + aiResultText;
+    if (!config.fresh && aiResultText) text += '\n\nAI 优化版\n' + aiResultText;
     return text;
   }
 
-  function buildProjectMarkdown(projectName) {
+  function buildProjectMarkdown(projectName, options) {
     const PM = window.ProjectManager;
-    state = ENGINE.normalizeState(state);
-    return PM.buildMarkdown(projectName, state, {
-      summary: projectSummaryRows(),
+    const config = options || {};
+    const sourceState = config.state || state;
+    const normalized = ENGINE.normalizeState(sourceState);
+    return PM.buildMarkdown(projectName, normalized, {
+      summary: projectSummaryRows(normalized),
       customLibrary: window.CustomLibrary && window.CustomLibrary.snapshot ? window.CustomLibrary.snapshot() : null,
-      resultText: projectResultText()
+      resultText: projectResultText(normalized, config)
     });
   }
 
@@ -390,8 +743,8 @@
     const config = {
       new: {
         title: '新建项目',
-        sub: '项目会以文件夹形式保存到应用根目录的 Proj 文件夹，并写入当前 01–08 步完整配置。',
-        foot: '项目名称用于文件夹名和配置文件名，创建后请避免手动改名。'
+        sub: '项目会以文件夹形式保存到应用根目录的 Proj 文件夹，并写入一套全新的默认 01–08 步配置。',
+        foot: '不会沿用当前页面或其他项目的选择、参考图、AI 识别/优化结果与模型对话记录；创建后请避免手动改名。'
       },
       open: {
         title: '打开项目',
@@ -415,7 +768,7 @@
         '<label class="setting-field"><span>项目名称</span>' +
         '<input class="txt-input" id="projectNameInput" type="text" maxlength="60" autocomplete="off" placeholder="例如：霓虹舞台 · 八镜版">' +
         '<small>支持中英文、数字、空格、下划线和连字符；同名项目不能重复创建。</small></label>' +
-        '<p class="field-note">创建时会把当前页面所有选择写入 <code>项目名-时间戳-config.md</code>。</p>' +
+        '<p class="field-note">创建时会把全新默认配置写入 <code>项目名-时间戳-config.md</code>；旧项目的任何内容与模型思考过程都不会带入。</p>' +
         '<p class="project-error" id="projectModalError" hidden></p>' +
         '<div class="project-modal-actions"><button class="btn btn-primary btn-small" type="button" data-project-action="create">创建并保存</button></div>' +
         '</div>';
@@ -471,10 +824,14 @@
     if (button) button.disabled = true;
     projectModalError('正在创建项目…');
     try {
-      const response = await PM.create(name, buildProjectMarkdown(name));
+      const freshState = ENGINE.makeDefaultState();
+      const markdown = buildProjectMarkdown(name, { state: freshState, fresh: true });
+      const response = await PM.create(name, markdown);
       setActiveProject(response.project.name, response.project.configFile);
       closeProjectModal();
-      showToast('项目已创建：' + response.project.name);
+      markProjectReady();
+      resetWorkspaceState({ scrollBehavior: 'auto' });
+      showToast('项目已创建：' + response.project.name + '（全新配置，未沿用旧项目内容）');
     } catch (error) {
       projectModalError(error.message || String(error));
       if (button) button.disabled = false;
@@ -490,14 +847,9 @@
       if (parsed.customLibrary && window.CustomLibrary && window.CustomLibrary.restore) {
         window.CustomLibrary.restore(parsed.customLibrary);
       }
-      clearAllReferenceImages();
-      aiResultText = '';
-      aiInlineError = '';
-      if (window.LLMTrace) {
-        window.LLMTrace.clear('recognition');
-        window.LLMTrace.clear('optimize');
-      }
+      clearProjectSession();
       setActiveProject(folder, response.project ? response.project.configFile : '');
+      markProjectReady();
       currentStep = 0;
       saveState();
       render();
@@ -514,10 +866,15 @@
   async function deleteProject(folder) {
     if (!window.confirm('确定删除项目「' + folder + '」及其文件夹？此操作不可恢复。')) return;
     try {
+      const removedActive = Boolean(activeProject && activeProject.folder === folder);
       await window.ProjectManager.remove(folder);
-      if (activeProject && activeProject.folder === folder) setActiveProject(null);
+      if (removedActive) {
+        setActiveProject(null);
+        clearProjectSession();
+      }
       renderProjectModal('delete');
       showToast('项目已删除：' + folder);
+      if (removedActive) checkLocalProjects();
     } catch (error) {
       projectModalError(error.message || String(error));
     }
@@ -553,6 +910,21 @@
     if (deleteBtn) deleteBtn.addEventListener('click', function () { openProjectModal('delete'); });
     const saveBtn = $('saveProjectBtn');
     if (saveBtn) saveBtn.addEventListener('click', saveCurrentProject);
+
+    const gate = $('projectGate');
+    if (gate) gate.addEventListener('click', function (event) {
+      const button = event.target.closest('[data-gate-action]');
+      if (!button) return;
+      const action = button.getAttribute('data-gate-action');
+      if (action === 'new') openProjectModal('new');
+      else if (action === 'open') openProjectModal('open');
+      else if (action === 'retry') {
+        if (window.ServiceMonitor && typeof window.ServiceMonitor.checkNow === 'function') {
+          window.ServiceMonitor.checkNow();
+        }
+        checkLocalProjects();
+      }
+    });
 
     const closeProjectModalBtn = $('closeProjectModal');
     if (closeProjectModalBtn) closeProjectModalBtn.addEventListener('click', closeProjectModal);
@@ -606,9 +978,11 @@
   }
 
   function setStep(index, options) {
+    if (isProjectGateBlocked()) return;
     const next = Math.max(0, Math.min(STEPS.length - 1, index));
     const changed = next !== currentStep;
     currentStep = next;
+    pendingGlobalChoice = '';
     render();
     updateHash();
     if (changed) centerActiveStep('smooth');
@@ -636,7 +1010,17 @@
       el.innerHTML = '<p class="field-note">当前没有可用选项。</p>';
       return;
     }
-    el.innerHTML = items.map(function (item) {
+    const parts = [];
+    let lastGroup = null;
+    items.forEach(function (item) {
+      if (options.groupBy) {
+        const group = options.groupBy(item);
+        if (group && group !== lastGroup) {
+          lastGroup = group;
+          const label = (options.groupLabels && options.groupLabels[group]) || group;
+          parts.push('<div class="choice-group-title">' + esc(label) + '</div>');
+        }
+      }
       const id = String(item.id);
       const selected = options.isSelected(item);
       const status = options.getStatus ? options.getStatus(item) : { ok: true, reason: '' };
@@ -645,7 +1029,7 @@
       const subtitle = options.getSub ? options.getSub(item) : (item.nameEn || '');
       const description = options.getDesc ? options.getDesc(item) : (item.desc || '');
       const swatch = options.getSwatch ? options.getSwatch(item) : '';
-      return '<button type="button" class="choice-card ' + (selected ? 'is-selected ' : '') +
+      parts.push('<button type="button" class="choice-card ' + (selected ? 'is-selected ' : '') +
         (status.ok ? '' : 'is-disabled ') + '" data-id="' + esc(id) + '" ' +
         (status.ok ? '' : 'disabled ') + 'title="' + esc(status.ok ? (subtitle || item.name) : status.reason) +
         '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
@@ -659,12 +1043,26 @@
           if (typeof badge === 'string') return '<span class="tag">' + esc(badge) + '</span>';
           return '<span class="tag ' + esc(badge.className || '') + '">' + esc(badge.text) + '</span>';
         }).join('') + '</span>' : '') +
-      '</button>';
-    }).join('');
+      '</button>');
+    });
+    el.innerHTML = parts.join('');
     el.querySelectorAll('.choice-card').forEach(function (button) {
       button.addEventListener('click', function () {
         if (!button.disabled) options.onSelect(button.getAttribute('data-id'));
       });
+    });
+  }
+
+  function renderSimpleOptions(el, dataKey, field, options) {
+    if (!el) return;
+    const items = DATA[dataKey] || [];
+    renderChoiceGrid(el, items, {
+      isSelected: function (item) { return item.id === state[field]; },
+      onSelect: function (id) { setSimple(field, id); },
+      getSub: function (item) { return item.nameEn || ''; },
+      getBadges: function (item) {
+        return options && options.badges ? options.badges(item) : [];
+      }
     });
   }
 
@@ -724,6 +1122,7 @@
     }
     (DATA[field.dataKey] || []).forEach(function (item) { items.push(item); });
     items.push(card);
+    const lightingGroups = DATA.lightingGroups || [];
     renderChoiceGrid($(field.gridId), items, {
       isSelected: function (item) { return item.id === state[field.idKey]; },
       onSelect: opts.onSelect || function (id) { setSimple(field.idKey, id); },
@@ -731,7 +1130,12 @@
         if (opts.getStatus) return opts.getStatus(item);
         return { ok: true, reason: '' };
       },
-      getSwatch: function (item) { return item.swatch; }
+      getSwatch: function (item) { return item.swatch; },
+      groupBy: field.name === 'lighting' ? function (item) { return item.group || null; } : null,
+      groupLabels: lightingGroups.reduce(function (acc, group) {
+        acc[group.id] = group.name + ' · ' + group.nameEn;
+        return acc;
+      }, {})
     });
     renderCustomEntry(field, false);
   }
@@ -741,7 +1145,9 @@
     el.innerHTML = items.map(function (item) {
       const selected = String(item.value) === String(selectedValue);
       return '<button type="button" class="pill ' + (selected ? 'is-selected' : '') +
-        '" data-value="' + esc(item.value) + '" aria-pressed="' + (selected ? 'true' : 'false') + '">' +
+        '" data-value="' + esc(item.value) + '" aria-pressed="' + (selected ? 'true' : 'false') +
+        '" title="' + esc(item.title || item.label) + '"' +
+        (item.title ? ' aria-label="' + esc(item.title) + '"' : '') + '>' +
         esc(item.label) + '</button>';
     }).join('');
     el.querySelectorAll('.pill').forEach(function (button) {
@@ -799,6 +1205,10 @@
   }
 
   function setRefMode(id) {
+    if (state.refMode === 'video_motion' && id !== 'video_motion') {
+      clearVideoMotionRef();
+      clearVideoSubjectRef();
+    }
     state.refMode = id;
     sync();
   }
@@ -837,6 +1247,20 @@
     sync({ toast: '已填入推荐动作（最多 ' + maxMoves + ' 个）' });
   }
 
+  function isCinematicIdeaActive(item) {
+    return state.cameraId === item.cameraId &&
+      (state.cameraSpeedId || 'auto') === item.speedId &&
+      state.lightingId === item.lightingId &&
+      state.lightShapeId === item.lightShapeId;
+  }
+
+  function applyCinematicIdea(id) {
+    const idea = ENGINE.getCinematicIdeas().find(function (item) { return item.id === id; });
+    if (!idea) return;
+    state = ENGINE.applyCinematicIdea(state, idea);
+    sync({ toast: '已套用剧情运镜：' + idea.name + ' · 动作链保持不变' });
+  }
+
   function applyPreset(id) {
     const preset = ENGINE.getPreset(id);
     if (!preset) return;
@@ -854,7 +1278,19 @@
 
   function setSimple(field, value) {
     state[field] = value;
-    sync();
+    if (field === 'expressionId') noteGlobalChange('expression');
+    else if (field === 'framing') noteGlobalChange('framing');
+    else if (field === 'cameraSpeedId') noteGlobalChange('speed');
+    let toast = '';
+    if (field === 'duration') {
+      const maxMoves = ENGINE.getMaxMoves(state);
+      const dropped = state.moves.slice(maxMoves);
+      if (dropped.length) {
+        toast = '时长缩短后镜头数上限为 ' + Math.floor(maxMoves / 2) + ' 镜：动作上限 ' + maxMoves + ' 个，已移除动作：' +
+          droppedMoveNames(dropped) + '；可回 06 动作库重选';
+      }
+    }
+    sync({ toast: toast });
   }
 
   function updateFirstShotCamera() {
@@ -864,9 +1300,11 @@
   }
 
   function setMainCamera(id, options) {
+    const changed = state.cameraId !== id || !state.cameraMainSet;
     state.cameraId = id;
     state.cameraMainSet = true;
     updateFirstShotCamera();
+    if (changed) noteGlobalChange('camera');
     sync(options);
   }
 
@@ -922,6 +1360,13 @@
     }
   }
 
+  function droppedMoveNames(ids) {
+    return (ids || []).map(function (id) {
+      const move = ENGINE.getMove(id);
+      return move ? move.name : id;
+    }).join('、');
+  }
+
   function setTemplate(id) {
     const template = ENGINE.getStoryboardTemplate(id);
     if (!template) return;
@@ -932,11 +1377,12 @@
     state.storyboard.shotCount = nextCount;
     state.storyboard.shots = ENGINE.buildStoryboardShots(state, template.id, nextCount);
     const maxMoves = ENGINE.maxMovesForShots(nextCount);
-    const trimmed = state.moves.length > maxMoves;
+    const dropped = state.moves.slice(maxMoves);
+    const trimmed = dropped.length > 0;
     ENGINE.syncMovesToStoryboard(state);
     sync({
       toast: '已套用分镜结构：' + template.name +
-        (trimmed ? '（' + nextCount + ' 镜上限 ' + maxMoves + ' 个动作，已移除超出部分）' : '')
+        (trimmed ? '（' + nextCount + ' 镜上限 ' + maxMoves + ' 个动作，已移除：' + droppedMoveNames(dropped) + '）' : '')
     });
   }
 
@@ -945,12 +1391,15 @@
     if (template.single) return;
     const n = Math.max(2, Math.min(ENGINE.maxShots(state.duration), Number(value)));
     const maxMoves = ENGINE.maxMovesForShots(n);
-    const trimmed = state.moves.length > maxMoves;
+    const dropped = state.moves.slice(maxMoves);
+    const trimmed = dropped.length > 0;
     state.storyboard.shotCount = n;
     state.storyboard.shots = ENGINE.buildStoryboardShots(state, template.id, n);
     ENGINE.syncMovesToStoryboard(state);
     sync({
-      toast: trimmed ? '已改为 ' + n + ' 镜：动作上限 ' + maxMoves + ' 个（每镜 1–2 个），已移除超出部分' : ''
+      toast: trimmed
+        ? '已改为 ' + n + ' 镜：动作上限 ' + maxMoves + ' 个（每镜 1–2 个），已移除动作：' + droppedMoveNames(dropped) + '；可回 06 动作库重选'
+        : ''
     });
   }
 
@@ -963,10 +1412,14 @@
       const camera = ENGINE.getCamera(value);
       if (!camera) return;
       shot.cameraId = value;
-    } else if (field === 'moveId') {
-      shot.moveId = value;
     } else if (field === 'transition') {
       shot.transition = value;
+    } else if (field === 'expressionId') {
+      if (!ENGINE.getExpressions().some(function (item) { return item.id === value; })) return;
+      shot.expressionId = value;
+    } else if (field === 'speedId') {
+      if (!ENGINE.getShotSpeeds().some(function (item) { return item.id === value; })) return;
+      shot.speedId = value;
     } else if (field === 'position') {
       shot.position = value;
     } else if (field === 'focus' || field === 'handoff') {
@@ -975,22 +1428,39 @@
     sync();
   }
 
-  function resetAll() {
-    if (!window.confirm('重置当前所有选择？')) return;
-    state = ENGINE.makeDefaultState();
-    currentStep = 0;
+  // Transient data belongs to the active project session, never to another
+  // project. Model traces are cleared through resetAll() so the expanded
+  // reasoning text is removed from both memory and localStorage.
+  function clearProjectSession() {
     clearAllReferenceImages();
+    clearAudioBlobUrl();
+    clearVideoMotionRef();
+    lastResult = null;
     aiResultText = '';
     aiInlineError = '';
-    if (window.LLMTrace) {
-      window.LLMTrace.clear('recognition');
-      window.LLMTrace.clear('optimize');
+    recognizing = false;
+    recognizingMusic = false;
+    clearProjectTraces();
+  }
+
+  function resetWorkspaceState(options) {
+    const config = options || {};
+    state = ENGINE.makeDefaultState();
+    currentStep = 0;
+    clearProjectSession();
+    if (config.render !== false) {
+      render();
+      saveState();
+      updateHash();
+      centerActiveStep('auto');
+      window.scrollTo({ top: 0, behavior: config.scrollBehavior || 'auto' });
     }
-    render();
-    saveState();
-    updateHash();
-    centerActiveStep('smooth');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetAll() {
+    if (isProjectGateBlocked()) { showToast('请先新建或打开项目，再重置当前项目配置'); return; }
+    if (!window.confirm('重置当前所有选择？')) return;
+    resetWorkspaceState({ scrollBehavior: 'smooth' });
     showToast('已重置为默认方案（已保存的自定义库保留）');
   }
 
@@ -1175,10 +1645,193 @@
   }
 
   function getReferenceCoverageText() {
+    if (state.refMode === 'video_motion') {
+      const video = hasVideoMotionRef() ? '已选择动作参考视频：' + state.videoMotionRef.name : '尚未选择动作参考视频';
+      const subject = state.videoSubjectRef && state.videoSubjectRef.name
+        ? '已选择人物主角参考：' + state.videoSubjectRef.name : '尚未选择人物主角参考';
+      return video + '；' + subject + '。';
+    }
     const keys = getReferenceKeysForMode();
     if (!keys.length) return '';
     const loaded = keys.filter(function (key) { return Boolean(refImages[key]); }).length;
     return '已选参考图 ' + loaded + ' / ' + keys.length + ' 张。';
+  }
+
+  /* ------------------ video motion reference ----------------------- */
+
+  function clearVideoMotionRef() {
+    if (videoMotionUrl) {
+      try { window.URL.revokeObjectURL(videoMotionUrl); } catch (error) { /* noop */ }
+      videoMotionUrl = '';
+    }
+    state.videoMotionRef = { name: '', duration: 0, size: 0 };
+  }
+
+  function formatVideoSize(bytes) {
+    const value = Number(bytes) || 0;
+    if (value < 1024 * 1024) return Math.max(1, Math.round(value / 1024)) + ' KB';
+    return (value / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+
+  function applyVideoMotionRef(file, url, duration) {
+    videoMotionUrl = url;
+    state.videoMotionRef = {
+      name: String(file.name || '动作参考视频').slice(0, 120),
+      duration: Number.isFinite(Number(duration)) ? Math.max(0, Number(duration)) : 0,
+      size: Number(file.size) || 0
+    };
+    sync({ toast: '动作参考视频已加载（仅本机预览）' });
+  }
+
+  function handleVideoMotionFile(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    if (!/^video\//.test(file.type) && !/\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name)) {
+      showToast('请选择视频文件（mp4 / mov / webm 等）');
+      return;
+    }
+    const url = window.URL.createObjectURL(file);
+    const probe = document.createElement('video');
+    probe.preload = 'metadata';
+    probe.muted = true;
+    const done = function (duration) {
+      probe.removeAttribute('src');
+      applyVideoMotionRef(file, url, duration);
+    };
+    probe.onloadedmetadata = function () { done(probe.duration); };
+    probe.onerror = function () {
+      try { window.URL.revokeObjectURL(url); } catch (error) { /* noop */ }
+      showToast('无法读取该视频，请更换文件重试');
+    };
+    probe.src = url;
+    probe.load();
+  }
+
+  function renderVideoMotionRef() {
+    const group = $('videoMotionGroup');
+    if (!group) return;
+    const active = state.refMode === 'video_motion';
+    group.hidden = !active;
+    if (!active) return;
+    const ref = state.videoMotionRef || {};
+    const hint = $('videoMotionHint');
+    if (hint) {
+      if (!videoMotionUrl && ref.name) {
+        hint.textContent = '需重新选择本地视频（配置保留 ' + ref.name + '）';
+      } else if (ref.name) {
+        hint.textContent = ref.duration ? '已选择 · ' + (Math.round(ref.duration * 10) / 10) + ' 秒' : '已选择 · 时长未知';
+      } else {
+        hint.textContent = '尚未选择视频';
+      }
+    }
+    const card = $('videoMotionCard');
+    if (!card) return;
+    if (!videoMotionUrl || !ref.name) {
+      card.innerHTML = '<div class="video-motion-empty"><strong>' +
+        (ref.name ? '当前会话未加载视频，请重新选择' : '尚未选择动作参考视频') + '</strong>' +
+        '<span>' + (ref.name
+          ? '配置已保留 ' + esc(ref.name) + '，提示词仍按该参考写入；本地视频文件不会保存。'
+          : '选择一段舞蹈视频；提示词会要求复刻其中人物的姿势与动作轨迹。') + '</span>' +
+        '<button class="btn btn-small btn-primary" type="button" data-video-motion-action="choose">选择视频</button></div>';
+      return;
+    }
+    card.innerHTML = '<div class="video-motion-preview"><video src="' + esc(videoMotionUrl) +
+      '" controls playsinline preload="metadata" aria-label="动作参考视频预览"></video>' +
+      '<div class="video-motion-meta"><strong>' + esc(ref.name) + '</strong>' +
+      '<span>' + (ref.duration ? (Math.round(ref.duration * 10) / 10) + ' 秒 · ' : '') +
+      formatVideoSize(ref.size) + ' · 仅本机预览</span>' +
+      '<div class="video-motion-actions">' +
+      '<button class="btn btn-small btn-ghost" type="button" data-video-motion-action="choose">更换视频</button>' +
+      '<button class="btn btn-small btn-ghost" type="button" data-video-motion-action="remove">移除</button>' +
+      '</div></div></div>';
+  }
+
+  function openVideoMotionPicker() {
+    const input = $('videoMotionInput');
+    if (!input) return;
+    input.value = '';
+    input.click();
+  }
+
+  /* ------------------ video motion subject (lead performer) --------- */
+
+  function clearVideoSubjectRef() {
+    if (videoSubjectUrl) {
+      try { window.URL.revokeObjectURL(videoSubjectUrl); } catch (error) { /* noop */ }
+      videoSubjectUrl = '';
+    }
+    state.videoSubjectRef = { name: '', size: 0 };
+  }
+
+  function applyVideoSubjectRef(file, url) {
+    videoSubjectUrl = url;
+    state.videoSubjectRef = {
+      name: String(file.name || '人物主角参考').slice(0, 120),
+      size: Number(file.size) || 0
+    };
+    sync({ toast: '人物主角参考图已加载（仅本机预览）' });
+  }
+
+  function handleVideoSubjectFile(event) {
+    const input = event.target;
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file) return;
+    if (!/^image\//.test(file.type) && !/\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(file.name)) {
+      showToast('请选择图片文件（png / jpg / webp 等）');
+      return;
+    }
+    const url = window.URL.createObjectURL(file);
+    const probe = new Image();
+    probe.onload = function () { applyVideoSubjectRef(file, url); };
+    probe.onerror = function () {
+      try { window.URL.revokeObjectURL(url); } catch (error) { /* noop */ }
+      showToast('无法读取该图片，请更换文件重试');
+    };
+    probe.src = url;
+  }
+
+  function renderVideoSubjectRef() {
+    const group = $('videoSubjectGroup');
+    if (!group) return;
+    const active = state.refMode === 'video_motion';
+    group.hidden = !active;
+    if (!active) return;
+    const ref = state.videoSubjectRef || {};
+    const hint = $('videoSubjectHint');
+    if (hint) {
+      if (!videoSubjectUrl && ref.name) hint.textContent = '需重新选择本地图片（配置保留 ' + ref.name + '）';
+      else if (ref.name) hint.textContent = '已选择 · <Picture 1>';
+      else hint.textContent = '可选 · 指定成片主角形象';
+    }
+    const card = $('videoSubjectCard');
+    if (!card) return;
+    if (!videoSubjectUrl || !ref.name) {
+      card.innerHTML = '<div class="video-subject-empty"><strong>' +
+        (ref.name ? '当前会话未加载图片，请重新选择' : '尚未选择人物主角参考图') + '</strong>' +
+        '<span>' + (ref.name
+          ? '配置已保留 ' + esc(ref.name) + '，提示词仍按 <Picture 1> 写入；本地图片文件不会保存。'
+          : '选择一张人物图片作为成片主角；视频只提供动作参考，人物形象以这里为准。') + '</span>' +
+        '<button class="btn btn-small btn-primary" type="button" data-video-subject-action="choose">选择图片</button></div>';
+      return;
+    }
+    card.innerHTML = '<div class="video-subject-preview"><img src="' + esc(videoSubjectUrl) +
+      '" alt="人物主角参考图预览" class="video-subject-thumb">' +
+      '<div class="video-subject-meta"><strong>' + esc(ref.name) + '</strong>' +
+      '<span>' + formatVideoSize(ref.size) + ' · 作为 <Picture 1> 写入提示词 · 仅本机预览</span>' +
+      '<div class="video-subject-actions">' +
+      '<button class="btn btn-small btn-ghost" type="button" data-video-subject-action="choose">更换图片</button>' +
+      '<button class="btn btn-small btn-ghost" type="button" data-video-subject-action="remove">移除</button>' +
+      '</div></div></div>';
+  }
+
+  function openVideoSubjectPicker() {
+    const input = $('videoSubjectInput');
+    if (!input) return;
+    input.value = '';
+    input.click();
   }
 
   /* ---------------------- visual recognition ----------------------- */
@@ -1327,14 +1980,15 @@
   function renderTarget() {
     const platform = ENGINE.getPlatform(state.platformId);
     const frameMode = ENGINE.locksVisuals(state);
-    $('modelHint').textContent = '5–15 秒 · 9:16 / 16:9 / 1:1 · ' + platform.note;
+    $('modelHint').textContent = '5–15 秒 · ' + platform.aspects.join(' / ') + ' · ' + platform.note;
 
     renderPills($('durationGrid'), platform.durations.map(function (duration) {
       return { value: duration, label: duration + ' 秒' };
     }), state.duration, function (value) { setSimple('duration', Number(value)); });
 
     renderPills($('aspectGrid'), platform.aspects.map(function (aspect) {
-      return { value: aspect, label: aspect };
+      const name = ASPECT_NAMES[aspect];
+      return { value: aspect, label: aspect, title: name ? aspect + ' · ' + name : aspect };
     }), state.aspect, function (value) { setSimple('aspect', value); });
 
     const refModes = DATA.refModes.filter(function (mode) { return platform.refModes.indexOf(mode.id) !== -1; });
@@ -1352,6 +2006,7 @@
     else if (state.refMode === 'first_and_last') refNote += ' 两张图固定开头和结尾，中间动作由分镜补全；造型、场景与镜头仍可自由修改。';
     else if (state.refMode === 'character') refNote += ' 只继承五官和身材比例；造型、场景和动作按你的选择。';
     else if (state.refMode === 'multi_ref') refNote += ' 默认一张，点「＋」最多可加至 ' + ENGINE.MAX_MULTI_REF_IMAGES + ' 张；每张可指定参考类型，按 Picture 顺序引用。';
+    else if (state.refMode === 'video_motion') refNote += ' 提示词会要求复刻视频中人物的姿势、肢体轨迹与动作节奏，尽量相同或高度近似；造型、舞台与镜头仍按后续步骤设置。';
     else refNote += ' 完全按你的选择生成。';
     const coverage = getReferenceCoverageText();
     if (coverage) refNote += ' ' + coverage;
@@ -1378,11 +2033,14 @@
     }
 
     renderReferenceSlots();
+    renderVideoMotionRef();
+    renderVideoSubjectRef();
     $('audioToggleRow').hidden = false;
     $('includeAudio').checked = Boolean(state.includeAudio);
   }
 
   function renderMood() {
+    renderSimpleOptions($('visualMoodGrid'), 'visualMoods', 'visualMoodId');
     renderChoiceGrid($('genreGrid'), DATA.genres, {
       isSelected: function (item) { return item.id === state.genreId; },
       onSelect: setGenre,
@@ -1407,11 +2065,133 @@
       getSub: function (item) { return item.nameEn; },
       getBadges: function (item) { return item.id === 'auto' ? [{ text: '跟随辣度', className: 'tag-muted' }] : []; }
     });
+    renderShotExpressionList();
 
     const values = BPM_OPTIONS.concat([Number(state.bpm)]).filter(function (value, index, array) {
       return array.indexOf(value) === index;
     }).sort(function (a, b) { return a - b; });
     populateSelect($('bpmSelect'), values.map(function (value) { return { value: value, label: value + ' BPM' }; }), state.bpm);
+    renderMusic();
+    if (window.StagePreview) {
+      window.StagePreview.attachGrid($('visualMoodGrid'));
+      window.StagePreview.attachGrid($('expressionGrid'));
+    }
+  }
+
+  function renderMusic() {
+    const ref = state.audioRef || { source: 'none' };
+    const hasRef = ref.source !== 'none';
+    renderChoiceGrid($('musicStyleGrid'), DATA.musicStyles, {
+      isSelected: function (item) { return item.id === state.musicStyleId; },
+      onSelect: setMusicStyle,
+      getSub: function (item) { return item.nameEn; },
+      getSwatch: function (item) { return item.color; },
+      getBadges: function (item) {
+        if (item.auto) return [{ text: '跟随舞种', className: 'tag-muted' }];
+        if (item.useAudioRef) {
+          return hasRef
+            ? [{ text: '使用 <Audio 1>', className: 'tag-accent' }]
+            : [{ text: '需先上传音频参考', className: 'tag-warn' }];
+        }
+        return [];
+      }
+    });
+    const refHint = $('musicAudioRefHint');
+    if (refHint) {
+      if (state.musicStyleId === 'use_audio_ref') {
+        refHint.hidden = false;
+        refHint.textContent = hasRef
+          ? '已上传「' + (ref.name || '参考音频 1') + '」：成片音轨将完全使用它（<Audio 1>），不再另外创作配乐，提示词里也不叠加环境声或音效。'
+          : '还没有上传音频参考：该选项暂按「跟随舞种」生成，请在下方「音频参考」上传音频后自动生效。';
+      } else {
+        refHint.hidden = true;
+        refHint.textContent = '';
+      }
+    }
+    const vocalRow = $('bgmVocalRow');
+    const vocalInput = $('bgmInstrumental');
+    if (vocalInput) {
+      vocalInput.checked = state.bgmInstrumental !== false;
+      const fullRefActive = state.musicStyleId === 'use_audio_ref' && hasRef;
+      vocalInput.disabled = fullRefActive;
+      if (vocalRow) vocalRow.classList.toggle('is-muted', fullRefActive);
+      const vocalNote = $('bgmInstrumentalNote');
+      if (vocalNote) {
+        vocalNote.textContent = fullRefActive
+          ? '当前选择「完全使用参考音频1」，成片音轨原样保留，此选项不生效。'
+          : '勾选后配乐为纯音乐伴奏，不出现人声、歌词或念白；取消勾选允许人声演唱。';
+      }
+    }
+    const customGroup = $('musicCustomGroup');
+    if (customGroup) customGroup.hidden = state.musicStyleId !== 'custom';
+    const customInput = $('musicStyleCustom');
+    if (customInput && document.activeElement !== customInput) customInput.value = state.musicStyleCustom || '';
+
+    const empty = $('audioRefEmpty');
+    const card = $('audioRefCard');
+    const purposeBox = $('audioRefPurpose');
+    if (empty) empty.hidden = hasRef;
+    if (card) card.hidden = !hasRef;
+    if (purposeBox) purposeBox.hidden = !hasRef;
+    if (hasRef) {
+      const nameEl = $('audioRefName');
+      const detailEl = $('audioRefDetail');
+      const player = $('audioRefPlayer');
+      const analysisEl = $('audioRefAnalysis');
+      const sourceLabel = ref.source === 'video' ? '视频提取' : '音频文件';
+      const duration = ref.duration ? ' · ' + formatAudioDuration(ref.duration) : '';
+      const reloadHint = audioRefBlobUrl ? '' : ' · 需重新选择音频以预览';
+      if (nameEl) nameEl.textContent = ref.name || '音频参考';
+      if (detailEl) detailEl.textContent = sourceLabel + duration + reloadHint;
+      if (analysisEl) {
+        const a = ref.analysis;
+        if (a && (a.bpm || a.key)) {
+          const bits = [];
+          if (a.bpm) bits.push('约 ' + a.bpm + ' BPM');
+          if (a.key) bits.push('调性 ' + a.key);
+          if (typeof a.beatStrength === 'number' && a.beatStrength > 0) {
+            bits.push('节拍' + (a.beatStrength >= 0.6 ? '清晰' : '较弱'));
+          }
+          analysisEl.textContent = '本地分析：' + bits.join(' · ');
+          analysisEl.hidden = false;
+        } else {
+          analysisEl.hidden = true;
+        }
+      }
+      document.querySelectorAll('#audioRefPurpose .purpose-btn').forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-purpose') === (ref.purpose || 'rhythm'));
+      });
+      if (player) {
+        if (audioRefBlobUrl && player.getAttribute('src') !== audioRefBlobUrl) {
+          player.setAttribute('src', audioRefBlobUrl);
+        } else if (!audioRefBlobUrl && player.getAttribute('src')) {
+          player.removeAttribute('src');
+        }
+      }
+    }
+
+    const musicGroup = $('musicGroup');
+    const audioGroup = $('audioRefGroup');
+    const muted = !state.includeAudio;
+    if (musicGroup) musicGroup.classList.toggle('is-muted', muted);
+    if (audioGroup) audioGroup.classList.toggle('is-muted', muted);
+
+    renderMusicRecognition();
+  }
+
+  function formatAudioDuration(seconds) {
+    const value = Math.max(0, Math.round(Number(seconds) || 0));
+    const m = Math.floor(value / 60);
+    const s = value % 60;
+    return m + ':' + String(s).padStart(2, '0');
+  }
+
+  function setMusicStyle(id) {
+    const style = ENGINE.getMusicStyle(id);
+    if (!style) return;
+    state.musicStyleId = id;
+    const needsRef = style.useAudioRef && (!state.audioRef || state.audioRef.source === 'none');
+    sync({ toast: needsRef ? '已选择「' + style.name + '」：请先在下方上传音频参考' : '背景音乐风格：' + style.name });
   }
 
   function renderBody() {
@@ -1460,17 +2240,39 @@
 
   function renderLook() {
     $('lookLock').hidden = true;
+    renderSimpleOptions($('fabricGrid'), 'fabrics', 'fabricId', {
+      badges: function (item) { return [{ text: item.desc, className: 'tag-muted' }]; }
+    });
+    renderSimpleOptions($('accessoryGrid'), 'accessories', 'accessoryId', {
+      badges: function (item) { return item.id === 'none' ? [] : [{ text: '动势', className: 'tag-accent' }]; }
+    });
     LOOK_CUSTOM_FIELDS.slice(0, 3).forEach(function (field) {
       renderCustomizableGrid(field, false);
     });
     renderBody();
+    if (window.LookPreview) {
+      ['outfitGrid', 'fabricGrid', 'hairGrid', 'makeupGrid', 'accessoryGrid'].forEach(function (id) {
+        window.LookPreview.attachGrid($(id));
+      });
+      window.LookPreview.attachPills($('bodyParams'), 'body');
+      window.LookPreview.attachPills($('bodyModeRow'), 'bodyMode');
+    }
   }
 
   function renderStage() {
     $('stageLock').hidden = true;
+    renderSimpleOptions($('stageDepthGrid'), 'stageDepths', 'stageDepthId');
+    renderSimpleOptions($('lightShapeGrid'), 'lightShapes', 'lightShapeId');
     LOOK_CUSTOM_FIELDS.slice(3).forEach(function (field) {
       renderCustomizableGrid(field, false);
     });
+    if (window.StagePreview) {
+      window.StagePreview.attachGrid($('sceneGrid'));
+      window.StagePreview.attachGrid($('lightingGrid'));
+      window.StagePreview.attachGrid($('colorGrid'));
+      window.StagePreview.attachGrid($('stageDepthGrid'));
+      window.StagePreview.attachGrid($('lightShapeGrid'));
+    }
   }
 
   function renderCamera() {
@@ -1480,7 +2282,7 @@
       onSelect: function (id) { setSimple('framing', id); },
       getSwatch: function (item) { return item.color; }
     });
-    $('framingNote').textContent = '所有景别与运镜均可自由选择，选择结果会直接写入提示词。';
+    $('framingNote').textContent = '主景别作为全局默认；可点上方「套用到全部镜头」，或在 07 分镜逐镜覆盖。';
 
     const angleField = CUSTOM_FIELD_BY_NAME.angle;
     const cameraField = CUSTOM_FIELD_BY_NAME.camera;
@@ -1491,7 +2293,9 @@
     renderCustomizableGrid(cameraField, false, {
       onSelect: function (id) { setMainCamera(id); }
     });
-    $('cameraNote').textContent = '只选一个主运镜；全部运镜均可选，自定义文本会写入第 1 镜。';
+    if (window.CameraPreview) window.CameraPreview.attachGrid($('cameraGrid'));
+    $('cameraNote').textContent = '主运镜作为全局默认并自动应用到第 1 镜；可点「套用到全部镜头」，或在 07 分镜逐镜覆盖。自定义文本会写入使用它的镜头。';
+    renderSimpleOptions($('speedGrid'), 'shotSpeeds', 'cameraSpeedId');
 
     const lensOptions = DATA.lenses.map(function (item) {
       return { value: item.id, label: item.name + (item.nameEn && item.id !== 'auto' ? ' · ' + item.nameEn : '') };
@@ -1500,6 +2304,18 @@
     populateSelect($('lensSelect'), lensOptions, state.lensId);
     $('lensSelect').disabled = false;
     renderCustomEntry(lensField, false);
+
+    const dofOptions = DATA.dofs.map(function (item) {
+      return { value: item.id, label: item.name + (item.nameEn && item.id !== 'auto' ? ' · ' + item.nameEn : '') };
+    });
+    populateSelect($('dofSelect'), dofOptions, state.dofId);
+    renderSimpleOptions($('focusGrid'), 'focusModes', 'focusModeId');
+    renderSimpleOptions($('stabilizationGrid'), 'stabilizations', 'stabilizationId');
+    if (window.StagePreview) {
+      window.StagePreview.attachGrid($('angleGrid'));
+      window.StagePreview.attachGrid($('focusGrid'));
+      window.StagePreview.attachGrid($('stabilizationGrid'));
+    }
   }
 
   function isPresetActive(preset) {
@@ -1512,12 +2328,27 @@
   }
 
   function renderAction() {
+    renderSimpleOptions($('moveQualityGrid'), 'moveQualities', 'moveQualityId');
+    renderSimpleOptions($('bodyFocusGrid'), 'bodyFocuses', 'bodyFocusId');
     const framing = ENGINE.getFraming(ENGINE.getEffectiveFraming(state));
     const genre = ENGINE.getGenre(state.genreId);
     const recommended = new Set(ENGINE.getMoveRecommendationIds(state));
     const noStartPose = !ENGINE.usesStartPose(state);
     const shotCount = state.storyboard.shotCount;
     const maxMoves = ENGINE.maxMovesForShots(shotCount);
+
+    renderChoiceGrid($('cinematicIdeaGrid'), ENGINE.getCinematicIdeas(), {
+      isSelected: isCinematicIdeaActive,
+      onSelect: applyCinematicIdea,
+      getSub: function (item) { return item.nameEn; },
+      getBadges: function (item) {
+        return [
+          { text: item.mood, className: 'tag-accent' },
+          { text: (ENGINE.getCamera(item.cameraId) || { name: '—' }).name, className: '' },
+          { text: (ENGINE.getLighting(item.lightingId) || { name: '—' }).name, className: '' }
+        ];
+      }
+    });
 
     renderChoiceGrid($('presetGrid'), DATA.presets, {
       isSelected: isPresetActive,
@@ -1555,7 +2386,8 @@
       });
     }
 
-    $('moveHint').textContent = '每镜 1–2 个动作 · ' + shotCount + ' 镜最多 ' + maxMoves + ' 个 · 当前景别：' + framing.name + ' · 推荐：' + (genre ? genre.name : '—');
+    $('moveHint').textContent = '每镜 1–2 个动作 · ' + shotCount + ' 镜最多 ' + maxMoves + ' 个 · 当前景别：' + framing.name + ' · 推荐：' + (genre ? genre.name : '—') +
+      (hasVideoMotionRef() ? ' · 已启用视频动作参考，复刻视频动作优先。' : '');
     renderChoiceGrid($('moveGrid'), DATA.moves, {
       isSelected: function (item) { return state.moves.indexOf(item.id) !== -1; },
       onSelect: setMove,
@@ -1571,15 +2403,124 @@
       }
     });
     $('moveCount').textContent = '已选 ' + state.moves.length + ' / 最多 ' + maxMoves + ' 个动作';
-    $('moveLimitNote').textContent = '上限 = ' + shotCount + ' 镜 × 每镜最多 2 个 = ' + maxMoves + ' 个；选中动作会按每镜 1–2 个排入分镜。';
+    $('moveLimitNote').textContent = '上限 = ' + shotCount + ' 镜 × 每镜最多 2 个 = ' + maxMoves + ' 个；这里是全局动作池，选好后到 07 分镜的镜头卡中逐镜安排。';
+    if (window.MotionPreview) {
+      ['presetGrid', 'cinematicIdeaGrid', 'moveQualityGrid', 'bodyFocusGrid', 'startPoseGrid', 'moveGrid'].forEach(function (id) {
+        window.MotionPreview.attachGrid($(id));
+      });
+    }
     $('finalHold').checked = Boolean(state.finalHold);
+    renderShotMoveAssignments();
+  }
+
+  function hasVideoMotionRef() {
+    return state.refMode === 'video_motion' && Boolean(state.videoMotionRef && state.videoMotionRef.name);
+  }
+
+  // 02 气质页的逐镜表情：与 07 分镜页共用 state.storyboard.shots[].expressionId，
+  // 因此两处修改天然同步。'auto' 表示跟随 02 页的全局表情选择。
+  function renderShotExpressionList() {
+    const list = $('shotExpressionList');
+    if (!list) return;
+    const shots = Array.isArray(state.storyboard.shots) ? state.storyboard.shots : [];
+    const expressions = ENGINE.getExpressions();
+    const globalExpr = (DATA.expressions || []).find(function (item) { return item.id === state.expressionId; });
+    const globalLabel = globalExpr && globalExpr.id !== 'auto' ? globalExpr.name : '跟随辣度';
+    const slice = Number(state.duration) / Math.max(1, shots.length);
+    const summary = $('shotExpressionSummary');
+    if (summary) {
+      const overrides = shots.filter(function (shot) { return shot.expressionId && shot.expressionId !== 'auto'; }).length;
+      summary.textContent = overrides
+        ? overrides + ' 个镜头单独设置，其余跟随全局表情'
+        : '可为每个镜头单独指定，默认跟随上面的全局表情';
+    }
+    list.innerHTML = shots.map(function (shot, index) {
+      const options = expressions.map(function (expression) {
+        const label = expression.id === 'auto' ? '跟随全局（' + globalLabel + '）' : expression.name;
+        return '<option value="' + esc(expression.id) + '"' + (expression.id === (shot.expressionId || 'auto') ? ' selected' : '') + '>' + esc(label) + '</option>';
+      }).join('');
+      return '<div class="per-shot-expression-row">' +
+        '<span class="per-shot-tag">SHOT ' + String(index + 1).padStart(2, '0') + '</span>' +
+        '<span class="per-shot-role">' + esc(shot.role || '镜头 ' + (index + 1)) + '</span>' +
+        '<span class="per-shot-range">' + esc(secLabel(index * slice) + '–' + secLabel((index + 1) * slice) + 's') + '</span>' +
+        '<label class="per-shot-field"><span>表情 / 眼神</span><select data-shot-expression="' + index + '">' + options + '</select></label>' +
+        '</div>';
+    }).join('');
+  }
+
+  // 07 分镜页的逐镜动作分配只读摘要：动作在 06 动作库勾选，这里便于核对每个镜头
+  // 已安排的动作（编辑入口统一在 07 逐镜精修的镜头卡）。
+  function renderShotMoveAssignments() {
+    const list = $('shotMoveList');
+    if (!list) return;
+    const shots = Array.isArray(state.storyboard.shots) ? state.storyboard.shots : [];
+    const slice = Number(state.duration) / Math.max(1, shots.length);
+    list.innerHTML = shots.map(function (shot, index) {
+      const names = [shot.moveId].concat(shot.extraMoveIds || []).filter(Boolean).map(function (id) {
+        const move = ENGINE.getMove(id);
+        return move ? move.name : '';
+      }).filter(Boolean);
+      return '<div class="shot-move-summary-row">' +
+        '<span class="shot-no">SHOT ' + String(index + 1).padStart(2, '0') + '</span>' +
+        '<strong>' + esc(shot.role || '镜头 ' + (index + 1)) + '</strong>' +
+        '<span class="shot-move-summary-range">' + esc(secLabel(index * slice) + '–' + secLabel((index + 1) * slice) + 's') + '</span>' +
+        '<span class="shot-move-summary-moves' + (names.length ? '' : ' is-empty') + '">' +
+          (names.length ? esc(names.join(' · ')) : '未安排动作') + '</span>' +
+      '</div>';
+    }).join('');
+    const hint = $('shotMoveHint');
+    if (hint) hint.textContent = shots.length + ' 镜 · ' + state.moves.length + ' 个已选动作 · 在 07 镜头卡中逐镜安排';
+    const note = $('shotMoveNote');
+    if (note) {
+      note.textContent = hasVideoMotionRef()
+        ? '已启用动作参考视频：提示词会优先要求复刻视频中人物的姿势与动作轨迹；这里的动作分配作为辅助强化，直接改上方镜头卡即可调整每镜动作。'
+        : '每一镜已安排的动作；同一动作只安排一次，重复选择会自动互换位置。如需增删全局动作，回 06 动作库调整。';
+    }
+  }
+
+  function secLabel(value) {
+    return (Math.round(Number(value) * 10) / 10).toFixed(1);
+  }
+
+  function setShotMove(index, slot, value) {
+    const shots = Array.isArray(state.storyboard.shots) ? state.storyboard.shots : [];
+    const shot = shots[index];
+    if (!shot) return;
+    if (value && state.moves.indexOf(value) === -1) return;
+    const getSlot = function (i, which) {
+      const target = shots[i];
+      if (!target) return '';
+      return which === 'primary' ? (target.moveId || '') : ((target.extraMoveIds || [])[0] || '');
+    };
+    const setSlot = function (i, which, next) {
+      const target = shots[i];
+      if (!target) return;
+      if (which === 'primary') target.moveId = next;
+      else target.extraMoveIds = next ? [next] : [];
+    };
+    const current = getSlot(index, slot);
+    let source = null;
+    if (value) {
+      for (let i = 0; i < shots.length && !source; i += 1) {
+        ['primary', 'extra'].forEach(function (candidate) {
+          if (source) return;
+          if (i === index && candidate === slot) return;
+          if (getSlot(i, candidate) === value) source = { index: i, slot: candidate };
+        });
+      }
+    }
+    setSlot(index, slot, value);
+    if (source) setSlot(source.index, source.slot, current);
+    ENGINE.syncMovesToStoryboard(state);
+    sync();
   }
 
   function renderStoryboard() {
+    renderSimpleOptions($('cutRhythmGrid'), 'cutRhythms', 'cutRhythmId');
     const template = ENGINE.getStoryboardTemplate(state.storyboard.templateId);
     const shotCount = state.storyboard.shotCount;
     const maxMoves = ENGINE.maxMovesForShots(shotCount);
-    $('storyboardHint').textContent = template.desc + ' 当前 ' + shotCount + ' 镜 → 动作库最多 ' + maxMoves + ' 个（每镜 1–2 个动作）。H3 单段建议 5–15 秒；时间码是切点，不是动作时长。';
+    $('storyboardHint').textContent = template.desc + ' 当前 ' + shotCount + ' 镜 → 06 动作库上限 ' + maxMoves + ' 个（每镜 1–2 个动作）；缩小镜头数会移除超出上限的动作。H3 单段建议 5–15 秒；时间码是切点，不是动作时长。';
     renderChoiceGrid($('storyboardTemplateGrid'), ENGINE.getStoryboardTemplates(), {
       isSelected: function (item) { return item.id === state.storyboard.templateId; },
       onSelect: setTemplate,
@@ -1607,10 +2548,6 @@
     $('shotList').innerHTML = plan.map(function (item) {
       const shot = item.shot;
       const cameras = DATA.cameras;
-      const moveOptions = ['<option value="">保持姿态 / 镜头揭示</option>'].concat(state.moves.map(function (id) {
-        const move = ENGINE.getMove(id);
-        return '<option value="' + esc(id) + '"' + (id === shot.moveId ? ' selected' : '') + '>' + esc(move.name) + '</option>';
-      })).join('');
       const transitionOptions = ENGINE.getTransitions().map(function (transition) {
         return '<option value="' + esc(transition.id) + '"' + (transition.id === shot.transition ? ' selected' : '') +
           (item.index === 0 ? ' disabled' : '') + '>' + esc(transition.name) + '</option>';
@@ -1626,33 +2563,71 @@
       }).join('') + (shot.cameraId === 'custom'
         ? '<option value="custom" selected>自定义运镜（' + esc(shortText(state.cameraCustom, 14)) + '）</option>'
         : '');
+      const expressionOptions = ENGINE.getExpressions().map(function (expression) {
+        const label = expression.id === 'auto' ? '跟随全局' : expression.name;
+        return '<option value="' + esc(expression.id) + '"' + (expression.id === shot.expressionId ? ' selected' : '') + '>' + esc(label) + '</option>';
+      }).join('');
+      const speedOptions = ENGINE.getShotSpeeds().map(function (speed) {
+        const label = speed.id === 'auto' ? '跟随步骤 05' : speed.name;
+        return '<option value="' + esc(speed.id) + '"' + (speed.id === shot.speedId ? ' selected' : '') + '>' + esc(label) + '</option>';
+      }).join('');
+      const moveOptions = function (selected) {
+        let html = '<option value=""' + (selected ? '' : ' selected') + '>不安排</option>';
+        state.moves.forEach(function (id) {
+          const move = ENGINE.getMove(id);
+          if (!move) return;
+          html += '<option value="' + esc(id) + '"' + (id === selected ? ' selected' : '') + '>' + esc(move.name) + '</option>';
+        });
+        return html;
+      };
+      const primaryMove = shot.moveId || '';
+      const extraMove = (shot.extraMoveIds || [])[0] || '';
+      const noMoves = state.moves.length === 0;
+      const overrideTags = [];
+      if (shot.expressionId && shot.expressionId !== 'auto') overrideTags.push('表情');
+      if (shot.speedId && shot.speedId !== 'auto') overrideTags.push('速度');
+      const overrideHtml = overrideTags.length
+        ? '<span class="shot-override-tag" title="这些字段不跟随全局默认值，仅对该镜头生效">单独设置：' + esc(overrideTags.join(' / ')) + '</span>'
+        : '';
 
       return '<div class="shot-card" data-shot-index="' + item.index + '">' +
         '<div class="shot-card-head"><span class="shot-no">SHOT ' + String(item.number).padStart(2, '0') + '</span>' +
           '<span class="shot-role">' + esc(item.role) + '</span>' +
+          overrideHtml +
           '<span class="shot-range">' + esc(item.range) + (item.index === 0 ? ' · 开场' : ' · ' + esc(item.timeCode) + ' 切入') + '</span></div>' +
         '<div class="shot-grid">' +
           '<div class="shot-field shot-auto-field"><span>景别 · AI 识别</span><b class="shot-auto-value">' + esc(item.framing.name) + '</b>' +
             '<details class="manual-detail"><summary>手动调整</summary><select data-shot-field="framing" data-shot-index="' + item.index + '">' + framingOptions + '</select></details></div>' +
           '<label class="shot-field"><span>运镜</span><select data-shot-field="cameraId" data-shot-index="' + item.index + '">' + cameraOptions + '</select></label>' +
+          '<label class="shot-field"><span>表情</span><select data-shot-field="expressionId" data-shot-index="' + item.index + '">' + expressionOptions + '</select></label>' +
+          '<label class="shot-field"><span>速度</span><select data-shot-field="speedId" data-shot-index="' + item.index + '">' + speedOptions + '</select></label>' +
           '<label class="shot-field"><span>站位</span><select data-shot-field="position" data-shot-index="' + item.index + '">' + positionOptions + '</select></label>' +
-          '<label class="shot-field"><span>动作</span><select data-shot-field="moveId" data-shot-index="' + item.index + '">' + moveOptions + '</select></label>' +
           '<label class="shot-field shot-field-wide"><span>转场</span><select data-shot-field="transition" data-shot-index="' + item.index + '"' + (item.index === 0 ? ' disabled' : '') + '>' + transitionOptions + '</select></label>' +
         '</div>' +
         '<div class="shot-text-grid">' +
           '<label class="shot-field"><span>画面重点（可选）</span><input type="text" data-shot-field="focus" data-shot-index="' + item.index + '" value="' + esc(shot.focus) + '" placeholder="例：发丝掠过肩头，眼神落在镜头上"></label>' +
           '<label class="shot-field"><span>交接状态（可选）</span><input type="text" data-shot-field="handoff" data-shot-index="' + item.index + '" value="' + esc(shot.handoff) + '" placeholder="例：她背对镜头，右手仍搭在栏杆上"></label>' +
         '</div>' +
-        (shot.extraMoveIds && shot.extraMoveIds.length ? '<p class="shot-extra">本镜第 2 个动作：' +
-          esc(shot.extraMoveIds.map(function (id) { return ENGINE.getMove(id).name; }).join('、')) + '</p>' : '') +
+        '<div class="shot-action-grid">' +
+          '<label class="shot-field"><span>动作 1' + (noMoves ? ' · 先在 06 动作库选择' : '') + '</span>' +
+            '<select data-shot-move="' + item.index + '" data-move-slot="primary"' + (noMoves ? ' disabled' : '') + '>' + moveOptions(primaryMove) + '</select></label>' +
+          '<label class="shot-field"><span>动作 2（可选）</span>' +
+            '<select data-shot-move="' + item.index + '" data-move-slot="extra"' + (noMoves ? ' disabled' : '') + '>' + moveOptions(extraMove) + '</select></label>' +
+        '</div>' +
         (item.warning ? '<p class="shot-warning">⚠ ' + esc(item.warning) + '</p>' : '') +
       '</div>';
     }).join('');
 
+    if (window.StagePreview) {
+      window.StagePreview.attachGrid($('storyboardTemplateGrid'));
+      window.StagePreview.attachGrid($('cutRhythmGrid'));
+      window.StagePreview.attachSelect($('shotList'), 'select[data-shot-field="transition"]', 'transition');
+    }
+
     $('storyboardTimeline').innerHTML = plan.map(function (item) {
       return '<div class="timeline-row"><span class="timeline-code">' + esc(item.timeCode) + '</span>' +
-        '<span class="timeline-name">镜头 ' + item.number + ' · ' + esc(item.framing.name) + ' · ' +
-        esc(shotActionText(item)) + (item.index === 0 ? '' : ' · ' + esc(item.transition.name)) + '</span>' +
+        '<span class="timeline-name">镜头 ' + item.number + ' · ' + esc(item.framing.name) +
+        (item.index === 0 ? '' : ' · ' + esc(item.transition.name)) + '</span>' +
         '<span class="timeline-range">' + esc(item.range) + '</span></div>';
     }).join('');
   }
@@ -1753,11 +2728,14 @@
   }
 
   function renderFooter() {
-    $('prevBtn').disabled = currentStep === 0;
+    const locked = isProjectGateBlocked();
+    $('prevBtn').disabled = locked || currentStep === 0;
     const last = currentStep === STEPS.length - 1;
     $('nextBtn').hidden = last;
+    $('nextBtn').disabled = locked || last;
     $('nextBtn').textContent = currentStep === STEPS.length - 2 ? '生成提示词 →' : '下一步 →';
     $('footerHint').textContent = STEPS[currentStep].footer;
+    $('generateBtn').disabled = locked;
     $('generateBtn').innerHTML = last ? '下载 TXT <span aria-hidden="true">↓</span>' : '生成提示词 <span aria-hidden="true">→</span>';
   }
 
@@ -1779,7 +2757,10 @@
     renderCamera();
     renderStoryboard();
     renderAction();
+    renderGlobalChoices();
     renderSidebar();
+    const faceAnchorInput = $('faceAnchorInput');
+    if (faceAnchorInput && document.activeElement !== faceAnchorInput) faceAnchorInput.value = state.faceAnchor || '';
     renderFooter();
     updateLockButtons();
     renderRecognitionPanel();
@@ -2332,22 +3313,906 @@
     showToast('TXT 已开始下载');
   }
 
+  /* ------------------ version & about ----------------------------- */
+
+  function parseVersion(value) {
+    const match = String(value == null ? '' : value).match(/(\d+)\.(\d+)\.(\d+)/);
+    return match ? { major: Number(match[1]), minor: Number(match[2]), patch: Number(match[3]), raw: match[0] } : null;
+  }
+
+  function compareVersions(a, b) {
+    if (!a || !b) return 0;
+    if (a.major !== b.major) return a.major > b.major ? 1 : -1;
+    if (a.minor !== b.minor) return a.minor > b.minor ? 1 : -1;
+    if (a.patch !== b.patch) return a.patch > b.patch ? 1 : -1;
+    return 0;
+  }
+
+  function versionLabel(value) {
+    const parsed = parseVersion(value);
+    return parsed ? 'v' + parsed.raw : (value || '—');
+  }
+
+  function formatGithubDate(value) {
+    if (!value) return '';
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+  }
+
+  function githubFetch(path) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(function () { controller.abort(); }, 9000);
+    return window.fetch(GITHUB_API + path, {
+      signal: controller.signal,
+      cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json' }
+    }).then(function (response) {
+      if (!response.ok) {
+        if (response.status === 403) throw new Error('GitHub 接口访问频率已达上限，请稍后再试');
+        if (response.status === 404) throw new Error('仓库不存在或尚未公开');
+        throw new Error('GitHub 接口返回 ' + response.status);
+      }
+      return response.json();
+    }).catch(function (error) {
+      if (error && error.name === 'AbortError') throw new Error('连接 GitHub 超时，请检查网络后重试');
+      if (error && error.message) throw error;
+      throw new Error('无法连接 GitHub，请检查网络后重试');
+    }).finally(function () { window.clearTimeout(timer); });
+  }
+
+  function renderVersionOverview() {
+    const box = $('versionOverview');
+    if (!box) return;
+    let cached = null;
+    try {
+      const raw = window.localStorage.getItem(VERSION_CACHE_KEY);
+      if (raw) cached = JSON.parse(raw);
+    } catch (error) { /* ignore */ }
+    const checked = cached && cached.checkedAt ? ' · 上次检查 ' + esc(String(cached.checkedAt)) : '';
+    box.innerHTML =
+      '<div class="version-overview-item"><span>本机版本</span><strong>' + esc(versionLabel(APP_VERSION)) + '</strong></div>' +
+      '<div class="version-overview-item"><span>界面构建</span><code>' + esc(BUILD_STAMP) + '</code></div>' +
+      '<div class="version-overview-item"><span>GitHub 仓库</span><code>' + esc(GITHUB_REPO) + '</code></div>' +
+      '<div class="version-overview-item"><span>检查状态</span><em>' + (cached && cached.status ? esc(String(cached.status)) : '尚未检查') + esc(checked) + '</em></div>';
+  }
+
+  function openVersionModal() {
+    renderVersionOverview();
+    $('versionModal').hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeVersionModal() {
+    $('versionModal').hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  function openAboutModal() {
+    const grid = $('aboutGrid');
+    if (grid) {
+      grid.innerHTML =
+        '<div class="about-row"><span>当前版本</span><strong>' + esc(versionLabel(APP_VERSION)) + '</strong></div>' +
+        '<div class="about-row"><span>界面构建</span><strong>' + esc(BUILD_STAMP) + '</strong></div>' +
+        '<div class="about-row"><span>适用模型</span><strong>MiniMax H3</strong></div>' +
+        '<div class="about-row"><span>运行方式</span><strong>本地 Web · 需本地服务与项目</strong></div>' +
+        '<div class="about-row"><span>GitHub 仓库</span><a href="https://github.com/' + esc(GITHUB_REPO) + '" target="_blank" rel="noopener noreferrer">' + esc(GITHUB_REPO) + ' ↗</a></div>';
+    }
+    $('aboutModal').hidden = false;
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeAboutModal() {
+    $('aboutModal').hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  function cacheVersionStatus(status, detail) {
+    try {
+      const date = new Date();
+      const stamp = date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0') + ' ' +
+        String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+      window.localStorage.setItem(VERSION_CACHE_KEY, JSON.stringify({ status: status, detail: detail || '', checkedAt: stamp }));
+    } catch (error) { /* ignore */ }
+  }
+
+  function setVersionLoading(message, button) {
+    const result = $('versionResult');
+    if (!result) return;
+    result.innerHTML = '<p class="version-loading"><span class="version-spinner" aria-hidden="true"></span>' + esc(message) + '</p>';
+    if (button) button.disabled = true;
+  }
+
+  function setVersionError(message, button) {
+    const result = $('versionResult');
+    if (!result) return;
+    result.innerHTML = '<div class="version-status is-error"><strong>检查失败</strong><p>' + esc(message) + '</p></div>';
+    if (button) button.disabled = false;
+  }
+
+  function collectReleases(items) {
+    const list = Array.isArray(items) ? items : [];
+    return list.filter(function (item) { return item && !item.draft; }).map(function (item) {
+      return {
+        kind: item.prerelease ? '预发布' : 'Release',
+        tag: item.tag_name || '',
+        name: item.name || item.tag_name || '',
+        date: item.published_at || item.created_at || '',
+        url: item.html_url || '',
+        notes: item.body || ''
+      };
+    });
+  }
+
+  function collectTags(items) {
+    const list = Array.isArray(items) ? items : [];
+    return list.map(function (item) {
+      return {
+        kind: 'Tag',
+        tag: item.name || '',
+        name: item.name || '',
+        date: item.commit && item.commit.author ? item.commit.author.date : '',
+        url: item.commit && item.commit.html_url ? item.commit.html_url : ''
+      };
+    });
+  }
+
+  function collectCommits(items) {
+    const list = Array.isArray(items) ? items : [];
+    return list.map(function (item) {
+      const commit = item.commit || {};
+      const message = commit.message || '';
+      const sha = (item.sha || '').slice(0, 7);
+      return {
+        kind: '提交',
+        tag: sha,
+        name: message.split('\n')[0] || sha,
+        date: commit.author ? commit.author.date : '',
+        url: item.html_url || ''
+      };
+    });
+  }
+
+  function renderVersionRow(entry, isCurrent) {
+    const version = parseVersion(entry.tag);
+    const label = version ? versionLabel(entry.tag) : (entry.tag || '—');
+    const badge = isCurrent ? '<span class="version-badge is-current">本机版本</span>' : '';
+    const link = entry.url ? '<a href="' + esc(entry.url) + '" target="_blank" rel="noopener noreferrer">查看 ↗</a>' : '';
+    return '<div class="version-row' + (isCurrent ? ' is-current' : '') + '">' +
+      '<div class="version-row-main"><strong>' + esc(label) + '</strong><span>' + esc(entry.name) + '</span></div>' +
+      '<div class="version-row-meta"><span class="version-kind">' + esc(entry.kind) + '</span><span>' + esc(formatGithubDate(entry.date)) + '</span>' + badge + link + '</div>' +
+      (entry.notes ? '<p class="version-notes">' + esc(entry.notes.slice(0, 400)) + '</p>' : '') +
+      '</div>';
+  }
+
+  async function checkVersion(button) {
+    setVersionLoading('正在连接 GitHub 检查版本…', button);
+    try {
+      const releases = collectReleases(await githubFetch('/releases?per_page=100'));
+      const tags = collectTags(await githubFetch('/tags?per_page=100'));
+      const local = parseVersion(APP_VERSION);
+      const candidates = [];
+      releases.concat(tags).forEach(function (entry) {
+        const version = parseVersion(entry.tag);
+        if (version) candidates.push({ entry: entry, version: version });
+      });
+      candidates.sort(function (a, b) { return compareVersions(b.version, a.version); });
+      const latest = candidates[0] || null;
+      const result = $('versionResult');
+      if (!latest) {
+        const commits = collectCommits(await githubFetch('/commits?per_page=1'));
+        cacheVersionStatus('仓库尚无正式版本', '');
+        result.innerHTML =
+          '<div class="version-status is-info"><strong>仓库尚未发布正式版本</strong>' +
+          '<p>GitHub 上目前没有带版本号的 Release 或 Tag，无法比较版本。最近一次提交：</p>' +
+          renderVersionRow(commits[0] || { kind: '提交', tag: '—', name: '无提交记录', date: '', url: '' }, false) +
+          '<p class="version-note">可点击下方「获取所有版本」查看完整提交历史。</p></div>';
+      } else {
+        const diff = compareVersions(latest.version, local);
+        const status = diff > 0 ? '发现新版本 ' + versionLabel(latest.entry.tag) : (diff === 0 ? '已是最新版本' : '本机版本较新');
+        cacheVersionStatus(status, versionLabel(latest.entry.tag));
+        result.innerHTML =
+          '<div class="version-status ' + (diff > 0 ? 'is-warning' : 'is-ok') + '">' +
+          '<strong>' + esc(status) + '</strong>' +
+          '<p>本机 <code>' + esc(versionLabel(APP_VERSION)) + '</code> · GitHub 最新 <code>' + esc(versionLabel(latest.entry.tag)) + '</code></p>' +
+          renderVersionRow(latest.entry, diff === 0) +
+          (diff > 0 ? '<p class="version-note">新版本与本机不一致，建议打开仓库查看更新内容并按说明升级。</p>' : '') +
+          '</div>';
+      }
+      renderVersionOverview();
+    } catch (error) {
+      cacheVersionStatus('检查失败', error.message || String(error));
+      setVersionError(error.message || String(error), button);
+      renderVersionOverview();
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  async function listVersions(button) {
+    setVersionLoading('正在读取 GitHub 版本列表…', button);
+    try {
+      const releases = collectReleases(await githubFetch('/releases?per_page=100'));
+      const tags = collectTags(await githubFetch('/tags?per_page=100'));
+      const commits = collectCommits(await githubFetch('/commits?per_page=30'));
+      const localKey = parseVersion(APP_VERSION) ? parseVersion(APP_VERSION).raw : '';
+      const result = $('versionResult');
+      let html = '<div class="version-list">';
+      html += '<div class="version-list-head"><strong>GitHub 全部版本</strong><span>共 ' + (releases.length + tags.length + commits.length) + ' 条 · Release ' + releases.length + ' · Tag ' + tags.length + ' · 提交 ' + commits.length + '</span></div>';
+      if (releases.length) {
+        html += '<h4 class="version-group">正式发布 Releases</h4>' + releases.map(function (entry) {
+          const version = parseVersion(entry.tag);
+          return renderVersionRow(entry, Boolean(version && version.raw === localKey));
+        }).join('');
+      }
+      if (tags.length) {
+        html += '<h4 class="version-group">标签 Tags</h4>' + tags.map(function (entry) {
+          const version = parseVersion(entry.tag);
+          return renderVersionRow(entry, Boolean(version && version.raw === localKey));
+        }).join('');
+      }
+      html += '<h4 class="version-group">提交历史 Commits（最近 30 条）</h4>' +
+        (commits.length ? commits.map(function (entry) { return renderVersionRow(entry, false); }).join('') : '<p class="version-hint">暂无提交记录。</p>');
+      html += '</div>';
+      result.innerHTML = html;
+      cacheVersionStatus('已读取全部版本', '');
+      renderVersionOverview();
+    } catch (error) {
+      setVersionError(error.message || String(error), button);
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
+
+  function bindVersionAboutEvents() {
+    const versionBtn = $('railVersionBtn');
+    if (versionBtn) versionBtn.addEventListener('click', openVersionModal);
+    const aboutBtn = $('railAboutBtn');
+    if (aboutBtn) aboutBtn.addEventListener('click', openAboutModal);
+
+    [['closeVersionModal', closeVersionModal], ['doneVersionModal', closeVersionModal], ['closeAboutModal', closeAboutModal], ['doneAboutModal', closeAboutModal]].forEach(function (pair) {
+      const element = $(pair[0]);
+      if (element) element.addEventListener('click', pair[1]);
+    });
+    ['versionModal', 'aboutModal'].forEach(function (id) {
+      const overlay = $(id);
+      if (!overlay) return;
+      overlay.addEventListener('click', function (event) {
+        if (event.target === overlay) {
+          if (id === 'versionModal') closeVersionModal();
+          else closeAboutModal();
+        }
+      });
+    });
+
+    const checkBtn = $('checkVersionBtn');
+    if (checkBtn) checkBtn.addEventListener('click', function () { checkVersion(checkBtn); });
+    const listBtn = $('listVersionsBtn');
+    if (listBtn) listBtn.addEventListener('click', function () { listVersions(listBtn); });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      if ($('versionModal') && !$('versionModal').hidden) closeVersionModal();
+      else if ($('aboutModal') && !$('aboutModal').hidden) closeAboutModal();
+    });
+  }
+
+  /* ---------------------- background music ------------------------ */
+
+  function setAudioRefProgress(message, isError) {
+    const el = $('audioRefProgress');
+    if (!el) return;
+    if (!message) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = message;
+    el.classList.toggle('is-error', Boolean(isError));
+  }
+
+  // Drop only the in-memory blob (e.g. when loading a project). The config's
+  // audioRef metadata is kept so the prompt still carries the continuity text.
+  function clearAudioBlobUrl() {
+    if (audioRefBlobUrl) {
+      try { window.URL.revokeObjectURL(audioRefBlobUrl); } catch (error) { /* noop */ }
+      audioRefBlobUrl = '';
+    }
+    const player = $('audioRefPlayer');
+    if (player) {
+      try { player.pause(); } catch (error) { /* noop */ }
+      player.removeAttribute('src');
+      try { player.load(); } catch (error) { /* noop */ }
+    }
+    // Recognition clip is also memory-only; drop it on project load / reset.
+    if (musicRecBlobUrl) {
+      try { window.URL.revokeObjectURL(musicRecBlobUrl); } catch (error) { /* noop */ }
+      musicRecBlobUrl = '';
+    }
+    musicRecAudioBuffer = null;
+    const recPlayer = $('musicRecPlayer');
+    if (recPlayer) {
+      try { recPlayer.pause(); } catch (error) { /* noop */ }
+      recPlayer.removeAttribute('src');
+      try { recPlayer.load(); } catch (error) { /* noop */ }
+    }
+  }
+
+  function clearAudioRef() {
+    clearAudioBlobUrl();
+    state.audioRef = { source: 'none', name: '', duration: 0, note: '' };
+  }
+
+  function applyAudioRef(source, name, duration, blobUrl, options) {
+    clearAudioRef();
+    const opts = options || {};
+    audioRefBlobUrl = blobUrl || '';
+    const analysis = opts.analysis || null;
+    state.audioRef = {
+      source: source,
+      name: name,
+      duration: Math.max(0, Number(duration) || 0),
+      note: '',
+      purpose: opts.purpose === 'bridge' ? 'bridge' : 'rhythm',
+      analysis: analysis
+    };
+    // 自动预填 BPM：优先采用本地声学分析得到的节拍，仅写入合理范围。
+    let bpmApplied = false;
+    if (analysis && analysis.bpm >= 60 && analysis.bpm <= 150) {
+      state.bpm = analysis.bpm;
+      bpmApplied = true;
+    }
+    sync({ toast: bpmApplied
+      ? '音频参考已加载，节拍约 ' + analysis.bpm + ' BPM 已自动填入'
+      : '音频参考已加载（仅本机预览）' });
+  }
+
+  function handleAudioFile(file) {
+    if (!file) return;
+    if (!/^audio\//.test(file.type) && !/\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i.test(file.name)) {
+      setAudioRefProgress('请选择音频文件（mp3 / wav / m4a / aac / ogg 等）。', true);
+      return;
+    }
+    setAudioRefProgress('正在解码并分析节拍…');
+    const url = window.URL.createObjectURL(file);
+    file.arrayBuffer().then(decodeAudioData).then(function (result) {
+      // 本地声学分析：BPM / 调性 / 能量 / 节拍强度，用于自动预填与提示词锚点。
+      let analysis = null;
+      if (window.AudioAnalyzer) {
+        try {
+          const features = window.AudioAnalyzer.analyzeBuffer(result.buffer);
+          if (features && features.ok) {
+            analysis = {
+              bpm: features.bpm || 0,
+              key: features.key || '',
+              energy: features.energy || 0,
+              beatStrength: features.beatStrength || 0
+            };
+          }
+        } catch (error) { /* 分析失败不影响参考加载 */ }
+      }
+      applyAudioRef('file', file.name, result.buffer.duration, url, { analysis: analysis });
+      setAudioRefProgress(analysis && analysis.bpm
+        ? '已分析：约 ' + analysis.bpm + ' BPM · ' + (analysis.key || '调性未知') + '，节拍已自动填入。'
+        : '音频已加载；节拍不明显，可在上方手动设置 BPM。');
+      try { result.ctx.close(); } catch (error) { /* noop */ }
+    }).catch(function () {
+      // 解码失败时退回仅预览模式，保证原有上传行为不被破坏。
+      const probe = new Audio();
+      probe.preload = 'metadata';
+      probe.onloadedmetadata = function () {
+        applyAudioRef('file', file.name, probe.duration, url);
+        setAudioRefProgress('音频已加载，但无法本地分析节拍，可手动设置 BPM。');
+      };
+      probe.onerror = function () {
+        try { window.URL.revokeObjectURL(url); } catch (error) { /* noop */ }
+        setAudioRefProgress('无法读取该音频文件，请更换文件重试。', true);
+      };
+      probe.src = url;
+    });
+  }
+
+  // Encode an AudioBuffer into a 16-bit PCM WAV blob for local preview.
+  function audioBufferToWav(buffer) {
+    const channels = Math.min(2, buffer.numberOfChannels);
+    const sampleRate = buffer.sampleRate;
+    const frames = buffer.length;
+    const blockAlign = channels * 2;
+    const dataSize = frames * blockAlign;
+    const out = new ArrayBuffer(44 + dataSize);
+    const view = new DataView(out);
+    const writeAscii = function (offset, text) {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    writeAscii(0, 'RIFF');
+    view.setUint32(4, 36 + dataSize, true);
+    writeAscii(8, 'WAVE');
+    writeAscii(12, 'fmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, channels, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * blockAlign, true);
+    view.setUint16(32, blockAlign, true);
+    view.setUint16(34, 16, true);
+    writeAscii(36, 'data');
+    view.setUint32(40, dataSize, true);
+    const channelData = [];
+    for (let ch = 0; ch < channels; ch += 1) channelData.push(buffer.getChannelData(ch));
+    let offset = 44;
+    for (let i = 0; i < frames; i += 1) {
+      for (let ch = 0; ch < channels; ch += 1) {
+        let sample = Math.max(-1, Math.min(1, channelData[ch][i]));
+        sample = sample < 0 ? sample * 0x8000 : sample * 0x7fff;
+        view.setInt16(offset, sample, true);
+        offset += 2;
+      }
+    }
+    return new Blob([out], { type: 'audio/wav' });
+  }
+
+  function decodeAudioData(arrayBuffer) {
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) return Promise.reject(new Error('当前浏览器不支持音频解码'));
+    const ctx = new Ctor();
+    return new Promise(function (resolve, reject) {
+      const maybe = ctx.decodeAudioData(arrayBuffer, function (buffer) { resolve({ ctx: ctx, buffer: buffer }); },
+        function (error) { reject(error || new Error('解码失败')); });
+      if (maybe && typeof maybe.then === 'function') {
+        maybe.then(function (buffer) { resolve({ ctx: ctx, buffer: buffer }); }).catch(function (error) { reject(error); });
+      }
+    });
+  }
+
+  function handleVideoFile(file) {
+    if (!file) return;
+    if (!/^video\//.test(file.type) && !/\.(mp4|mov|webm|m4v|mkv)$/i.test(file.name)) {
+      setAudioRefProgress('请选择视频文件（mp4 / mov / webm 等）。', true);
+      return;
+    }
+    setAudioRefProgress('正在从视频读取音轨…');
+    const url = window.URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.preload = 'auto';
+    video.muted = true;
+    const finishError = function (message) {
+      try { window.URL.revokeObjectURL(url); } catch (error) { /* noop */ }
+      setAudioRefProgress(message, true);
+    };
+    video.onerror = function () { finishError('无法读取该视频文件，请更换文件重试。'); };
+    video.onloadedmetadata = function () {
+      const duration = Number.isFinite(video.duration) ? video.duration : 0;
+      setAudioRefProgress('正在解码音轨（约 ' + formatAudioDuration(duration) + '）…');
+      file.arrayBuffer().then(decodeAudioData).then(function (result) {
+        const wavBlob = audioBufferToWav(result.buffer);
+        const blobUrl = window.URL.createObjectURL(wavBlob);
+        try { result.ctx.close(); } catch (error) { /* noop */ }
+        try { window.URL.revokeObjectURL(url); } catch (error) { /* noop */ }
+        const base = file.name.replace(/\.[^.]+$/, '');
+        let analysis = null;
+        if (window.AudioAnalyzer) {
+          try {
+            const features = window.AudioAnalyzer.analyzeBuffer(result.buffer);
+            if (features && features.ok) {
+              analysis = {
+                bpm: features.bpm || 0,
+                key: features.key || '',
+                energy: features.energy || 0,
+                beatStrength: features.beatStrength || 0
+              };
+            }
+          } catch (error) { /* 分析失败不影响参考加载 */ }
+        }
+        applyAudioRef('video', base + '_audio.wav', result.buffer.duration || duration, blobUrl, { analysis: analysis });
+        setAudioRefProgress(analysis && analysis.bpm
+          ? '音轨已提取：约 ' + analysis.bpm + ' BPM · ' + (analysis.key || '调性未知') + '，节拍已自动填入。'
+          : '音轨已提取；节拍不明显，可在上方手动设置 BPM。');
+      }).catch(function (error) {
+        const message = error && error.message ? error.message : String(error);
+        setAudioRefProgress('无法从视频中提取音轨：' + message + '。可先用 ffmpeg 提取音频后，再上传音频文件。', true);
+      });
+    };
+    video.src = url;
+    video.load();
+  }
+
+  function bindMusicEvents() {
+    const customInput = $('musicStyleCustom');
+    if (customInput) {
+      customInput.addEventListener('input', function () {
+        state.musicStyleCustom = customInput.value.slice(0, 120);
+        saveState();
+      });
+      customInput.addEventListener('change', function () {
+        state.musicStyleCustom = customInput.value.replace(/\s+/g, ' ').trim().slice(0, 120);
+        customInput.value = state.musicStyleCustom;
+        sync();
+      });
+    }
+    const addAudio = $('addAudioFileBtn');
+    if (addAudio) addAudio.addEventListener('click', function () {
+      const input = $('audioFileInput'); if (input) { input.value = ''; input.click(); }
+    });
+    const addVideo = $('addAudioVideoBtn');
+    if (addVideo) addVideo.addEventListener('click', function () {
+      const input = $('audioVideoInput'); if (input) { input.value = ''; input.click(); }
+    });
+    const removeBtn = $('removeAudioRefBtn');
+    if (removeBtn) removeBtn.addEventListener('click', function () { clearAudioRef(); sync({ toast: '已移除音频参考' }); });
+
+    const purposeBox = $('audioRefPurpose');
+    if (purposeBox) purposeBox.addEventListener('click', function (event) {
+      const btn = event.target.closest('.purpose-btn');
+      if (!btn || state.audioRef.source === 'none') return;
+      const purpose = btn.getAttribute('data-purpose') === 'bridge' ? 'bridge' : 'rhythm';
+      state.audioRef.purpose = purpose;
+      sync({ toast: purpose === 'rhythm' ? '音频参考用途：跟着这首跳' : '音频参考用途：段落衔接' });
+    });
+
+    const audioInput = $('audioFileInput');
+    if (audioInput) audioInput.addEventListener('change', function (event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (file) handleAudioFile(file);
+    });
+    const videoInput = $('audioVideoInput');
+    if (videoInput) videoInput.addEventListener('change', function (event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (file) handleVideoFile(file);
+    });
+  }
+
+
+  /* ---------------------- music style recognition ------------------ */
+
+  function setMusicRecProgress(message, isError) {
+    const el = $('musicRecProgress');
+    if (!el) return;
+    if (!message) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = message;
+    el.classList.toggle('is-error', Boolean(isError));
+  }
+
+  function clearMusicRecClip() {
+    if (musicRecBlobUrl) {
+      try { window.URL.revokeObjectURL(musicRecBlobUrl); } catch (error) { /* noop */ }
+      musicRecBlobUrl = '';
+    }
+    musicRecAudioBuffer = null;
+    const player = $('musicRecPlayer');
+    if (player) {
+      try { player.pause(); } catch (error) { /* noop */ }
+      player.removeAttribute('src');
+      try { player.load(); } catch (error) { /* noop */ }
+    }
+  }
+
+  function loadMusicRecFile(file) {
+    if (!file) return;
+    if (!/^audio\//.test(file.type) && !/\.(mp3|wav|m4a|aac|ogg|flac|webm)$/i.test(file.name)) {
+      setMusicRecProgress('请选择音频文件（mp3 / wav / m4a / aac 等）。', true);
+      return;
+    }
+    setMusicRecProgress('正在解码音频…');
+    clearMusicRecClip();
+    const blobUrl = window.URL.createObjectURL(file);
+    const Ctor = window.AudioContext || window.webkitAudioContext;
+    if (!Ctor) {
+      try { window.URL.revokeObjectURL(blobUrl); } catch (error) { /* noop */ }
+      setMusicRecProgress('当前浏览器不支持音频解码，无法本地分析。', true);
+      return;
+    }
+    file.arrayBuffer().then(function (buffer) {
+      const ctx = new Ctor();
+      return new Promise(function (resolve, reject) {
+        const maybe = ctx.decodeAudioData(buffer, function (decoded) { resolve(decoded); },
+          function (error) { reject(error || new Error('解码失败')); });
+        if (maybe && typeof maybe.then === 'function') maybe.then(resolve).catch(reject);
+      }).then(function (decoded) {
+        try { ctx.close(); } catch (error) { /* noop */ }
+        return decoded;
+      });
+    }).then(function (decoded) {
+      musicRecAudioBuffer = decoded;
+      musicRecBlobUrl = blobUrl;
+      const rec = state.musicRecognition;
+      rec.clipName = file.name.slice(0, 120);
+      rec.status = 'none';
+      rec.candidates = [];
+      rec.features = null;
+      rec.description = '';
+      rec.adoptedId = '';
+      rec.aiStyleId = '';
+      rec.aiReason = '';
+      rec.error = '';
+      setMusicRecProgress('片段已载入（约 ' + formatAudioDuration(decoded.duration) + '），点击「开始识别」分析。');
+      sync();
+    }).catch(function (error) {
+      try { window.URL.revokeObjectURL(blobUrl); } catch (e) { /* noop */ }
+      const message = error && error.message ? error.message : String(error);
+      setMusicRecProgress('无法解码该音频：' + message + '。请换用 mp3 / wav 文件。', true);
+    });
+  }
+
+  function styleName(id) {
+    const style = ENGINE.getMusicStyle(id);
+    return style ? style.name : id;
+  }
+
+  function renderMusicRecognition() {
+    const rec = state.musicRecognition || {};
+    const clip = $('musicRecClip');
+    const hasClip = Boolean(musicRecBlobUrl && rec.clipName);
+    if (clip) clip.hidden = !hasClip;
+    if (hasClip) {
+      const nameEl = $('musicRecClipName');
+      const player = $('musicRecPlayer');
+      if (nameEl) nameEl.textContent = rec.clipName;
+      if (player && player.getAttribute('src') !== musicRecBlobUrl) player.setAttribute('src', musicRecBlobUrl);
+    }
+    const runBtn = $('musicRecRunBtn');
+    if (runBtn) {
+      runBtn.disabled = !musicRecAudioBuffer || recognizingMusic;
+      runBtn.textContent = recognizingMusic ? '识别中…' : (rec.status === 'done' ? '↻ 重新识别' : '✦ 开始识别');
+    }
+
+    const result = $('musicRecResult');
+    if (!result) return;
+    if (!rec.features || !Array.isArray(rec.candidates) || !rec.candidates.length) {
+      result.hidden = true;
+      result.innerHTML = '';
+      return;
+    }
+    result.hidden = false;
+    const f = rec.features;
+    const parts = [];
+    parts.push('<div class="music-rec-summary"><strong>' + esc(rec.description || window.AudioAnalyzer.describe(f)) + '</strong>' +
+      '<span>建议 BPM <b>' + (f.bpm || '—') + '</b></span></div>');
+    parts.push('<p class="field-note">候选曲风（点选采用，不会自动改动你的选择）：</p>');
+    parts.push('<div class="music-rec-candidates">');
+    rec.candidates.forEach(function (c, index) {
+      const chosen = rec.adoptedId === c.id || state.musicStyleId === c.id;
+      parts.push('<button type="button" class="music-rec-candidate' + (chosen ? ' is-adopted' : '') +
+        '" data-music-rec-style="' + esc(c.id) + '">' +
+        '<span class="music-rec-rank">' + (index + 1) + '</span>' +
+        '<span class="music-rec-cand-name">' + esc(styleName(c.id)) + '</span>' +
+        '<span class="music-rec-cand-score">' + esc(String(c.score)) + '</span>' +
+        '<span class="music-rec-cand-reason">' + esc(c.reason) + '</span>' +
+        '</button>');
+    });
+    parts.push('</div>');
+    if (rec.aiStyleId) {
+      parts.push('<div class="music-rec-ai"><b>AI 二次意见：</b>' + esc(styleName(rec.aiStyleId)) +
+        '<span>' + esc(rec.aiReason) + '</span>' +
+        '<button type="button" class="btn btn-small btn-ghost" data-music-rec-style="' + esc(rec.aiStyleId) + '">采用</button></div>');
+    }
+    result.innerHTML = parts.join('');
+  }
+
+  function adoptRecognizedStyle(id) {
+    if (!ENGINE.getMusicStyle(id)) return;
+    const rec = state.musicRecognition;
+    rec.adoptedId = id;
+    state.musicStyleId = id;
+    sync({ toast: '已采用识别风格：' + styleName(id) });
+  }
+
+  function runMusicRecognition() {
+    if (recognizingMusic) return;
+    if (!musicRecAudioBuffer || !window.AudioAnalyzer) {
+      setMusicRecProgress('请先上传识别片段，并等待解码完成。', true);
+      return;
+    }
+    recognizingMusic = true;
+    const rec = state.musicRecognition;
+    rec.status = 'running';
+    setMusicRecProgress('正在本地分析节拍与音色…');
+    renderMusicRecognition();
+
+    let features;
+    try {
+      features = window.AudioAnalyzer.analyzeBuffer(musicRecAudioBuffer);
+      if (!features.ok) throw new Error(features.error || '分析失败');
+    } catch (error) {
+      const message = error && error.message ? error.message : String(error);
+      recognizingMusic = false;
+      rec.status = 'failed';
+      rec.error = message;
+      setMusicRecProgress('本地分析失败：' + message, true);
+      sync();
+      return;
+    }
+
+    const genre = ENGINE.getGenre(state.genreId);
+    const hint = genre ? (genre.id + ' ' + (genre.nameEn || '')) : '';
+    const candidates = window.AudioAnalyzer.recommend(features, { genreHint: hint, limit: 3 });
+    rec.features = features;
+    rec.description = window.AudioAnalyzer.describe(features);
+    rec.candidates = candidates;
+    rec.adoptedId = '';
+    rec.source = 'local';
+    rec.status = 'done';
+    rec.at = Date.now();
+    rec.aiStyleId = '';
+    rec.aiReason = '';
+
+    // Auto-fill BPM only; style stays a candidate until the user adopts it.
+    if (features.bpm >= 60 && features.bpm <= 150) {
+      state.bpm = features.bpm;
+    }
+    setMusicRecProgress('本地分析完成，已自动填入建议 BPM；点选候选曲风即可采用。');
+    sync();
+    renderMusicRecognition();
+
+    const useAi = $('musicRecUseAi') && $('musicRecUseAi').checked;
+    if (!useAi) { recognizingMusic = false; renderMusicRecognition(); return; }
+    runMusicRecAI(candidates);
+  }
+
+  function runMusicRecAI(candidates) {
+    const Trace = window.LLMTrace;
+    const rec = state.musicRecognition;
+    const settings = window.LLMSettings ? window.LLMSettings.getSettings() : null;
+    const provider = window.LLMSettings ? window.LLMSettings.getActiveProvider() : null;
+    if (!settings || !provider || !settings.activeModel || !window.LLMClient || !window.LLMClient.chatWithAudio) {
+      setMusicRecProgress('本地分析已完成。未配置支持音频的大模型，跳过 AI 二次意见。');
+      recognizingMusic = false;
+      renderMusicRecognition();
+      return;
+    }
+    if (!musicRecBlobUrl) {
+      recognizingMusic = false;
+      renderMusicRecognition();
+      return;
+    }
+
+    if (Trace) Trace.clear('musicRec');
+    setMusicRecProgress('本地分析完成，正在请求模型进行 AI 二次意见…');
+
+    const candidateLines = candidates.map(function (c) {
+      return '- ' + c.id + '（' + styleName(c.id) + '）：' + c.reason;
+    }).join('\n');
+    const systemPrompt = '你是一名音乐风格分析助手。用户会给你一段音乐音频，以及本地声学分析得到的候选曲风。' +
+      '请从候选 id 中选出最匹配的一个，用中文简要说明理由。只输出一个 JSON 对象，不要输出其它文字，格式：{"styleId":"候选id","reason":"中文理由"}。';
+    const userPrompt = '本地分析结果：' + rec.description + '\n建议 BPM：' + (rec.features.bpm || '未知') +
+      '\n候选曲风：\n' + candidateLines + '\n请只输出 JSON。';
+
+    // Read the clip as a base64 data URL for the audio-capable model.
+    fetch(musicRecBlobUrl).then(function (r) { return r.blob(); }).then(function (blob) {
+      return new Promise(function (resolve, reject) {
+        const reader = new FileReader();
+        reader.onload = function () { resolve(String(reader.result)); };
+        reader.onerror = function () { reject(new Error('读取识别片段失败')); };
+        reader.readAsDataURL(blob);
+      });
+    }).then(function (dataUrl) {
+      const validIds = candidates.map(function (c) { return c.id; });
+      return window.LLMClient.chatWithAudio(provider.id, settings.activeModel, systemPrompt, userPrompt, {
+        dataUrl: dataUrl,
+        name: rec.clipName || 'clip.wav'
+      }, {
+        temperature: 0,
+        traceChannel: Trace ? 'musicRec' : '',
+        traceMode: 'audio',
+        traceTitle: '音乐风格识别（AI 二次意见）',
+        tracePrepare: '已读取识别片段（' + Math.max(1, Math.round(blobBytes(dataUrl) / 1024)) + ' KB），随消息发送给支持音频的模型',
+        validateResult: function (text) {
+          const parsed = extractStyleJson(text);
+          return Boolean(parsed && validIds.indexOf(parsed.styleId) !== -1);
+        },
+        validationError: '模型未返回有效的候选曲风 JSON'
+      });
+    }).then(function (text) {
+      const parsed = extractStyleJson(text);
+      if (parsed && candidates.some(function (c) { return c.id === parsed.styleId; })) {
+        rec.aiStyleId = parsed.styleId;
+        rec.aiReason = String(parsed.reason || '').slice(0, 160);
+        rec.source = 'local+ai';
+        setMusicRecProgress('本地分析与 AI 二次意见均完成。' );
+      } else {
+        setMusicRecProgress('本地分析完成；AI 意见未能解析为候选曲风，已忽略。');
+      }
+      if (Trace) {
+        const round = Trace.last('musicRec');
+        if (round) {
+          Trace.addStep(round, {
+            key: 'apply',
+            label: '展示候选曲风供用户确认',
+            status: 'done',
+            detail: '候选仅作推荐，BPM 已自动填入；风格需用户点击采用，未自动覆盖原选择'
+          });
+        }
+      }
+      recognizingMusic = false;
+      sync();
+      renderMusicRecognition();
+    }).catch(function (error) {
+      const message = error && error.message ? error.message : String(error);
+      setMusicRecProgress('AI 二次意见失败（不影响本地结果）：' + message.slice(0, 140), true);
+      recognizingMusic = false;
+      renderMusicRecognition();
+    });
+  }
+
+  function blobBytes(dataUrl) {
+    const comma = String(dataUrl || '').indexOf(',');
+    return comma === -1 ? 0 : Math.round((dataUrl.length - comma - 1) * 3 / 4);
+  }
+
+  function extractStyleJson(text) {
+    const raw = String(text || '');
+    const match = raw.match(/\{[\s\S]*?\}/);
+    if (!match) return null;
+    try {
+      const obj = JSON.parse(match[0]);
+      if (!obj || typeof obj.styleId !== 'string') return null;
+      return { styleId: obj.styleId, reason: obj.reason || '' };
+    } catch (error) {
+      return null;
+    }
+  }
+
+  function bindMusicRecEvents() {
+    const uploadBtn = $('musicRecUploadBtn');
+    if (uploadBtn) uploadBtn.addEventListener('click', function () {
+      const input = $('musicRecInput');
+      if (input) { input.value = ''; input.click(); }
+    });
+    const input = $('musicRecInput');
+    if (input) input.addEventListener('change', function (event) {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (file) loadMusicRecFile(file);
+    });
+    const clearBtn = $('musicRecClearBtn');
+    if (clearBtn) clearBtn.addEventListener('click', function () {
+      clearMusicRecClip();
+      const rec = state.musicRecognition;
+      rec.status = 'none';
+      rec.clipName = '';
+      rec.features = null;
+      rec.description = '';
+      rec.candidates = [];
+      rec.adoptedId = '';
+      rec.aiStyleId = '';
+      rec.aiReason = '';
+      rec.error = '';
+      setMusicRecProgress('');
+      sync();
+    });
+    const runBtn = $('musicRecRunBtn');
+    if (runBtn) runBtn.addEventListener('click', runMusicRecognition);
+    const result = $('musicRecResult');
+    if (result) result.addEventListener('click', function (event) {
+      const btn = event.target.closest('[data-music-rec-style]');
+      if (btn) adoptRecognizedStyle(btn.getAttribute('data-music-rec-style'));
+    });
+  }
+
+
+
   /* ---------------------- events ---------------------------------- */
 
   function bindEvents() {
     bindModelSettingsEvents();
     bindProjectEvents();
+    bindVersionAboutEvents();
+    bindMusicEvents();
+    bindMusicRecEvents();
     $('stepper').addEventListener('click', function (event) {
       const tab = event.target.closest('.step-tab');
-      if (tab) setStep(Number(tab.getAttribute('data-step')), { scroll: false });
+      if (!tab || isProjectGateBlocked()) return;
+      setStep(Number(tab.getAttribute('data-step')), { scroll: false });
     });
     $('prevBtn').addEventListener('click', function () {
+      if (isProjectGateBlocked()) return;
       if (currentStep > 0) setStep(currentStep - 1, { scroll: true });
     });
     $('nextBtn').addEventListener('click', function () {
+      if (isProjectGateBlocked()) return;
       if (currentStep < STEPS.length - 1) setStep(currentStep + 1, { scroll: true });
     });
     $('generateBtn').addEventListener('click', function () {
+      if (isProjectGateBlocked()) return;
       if (currentStep === STEPS.length - 1) downloadResult();
       else setStep(STEPS.length - 1, { scroll: true });
     });
@@ -2357,8 +4222,17 @@
       state.includeAudio = event.target.checked;
       sync();
     });
+    const bgmInstrumentalInput = $('bgmInstrumental');
+    if (bgmInstrumentalInput) {
+      bgmInstrumentalInput.addEventListener('change', function (event) {
+        state.bgmInstrumental = event.target.checked;
+        sync();
+      });
+    }
     $('bpmSelect').addEventListener('change', function (event) { setSimple('bpm', Number(event.target.value)); });
     $('lensSelect').addEventListener('change', function (event) { setSimple('lensId', event.target.value); });
+    const dofSelect = $('dofSelect');
+    if (dofSelect) dofSelect.addEventListener('change', function (event) { setSimple('dofId', event.target.value); });
     $('finalHold').addEventListener('change', function (event) { setSimple('finalHold', event.target.checked); });
     $('recommendMovesBtn').addEventListener('click', recommendMoves);
 
@@ -2374,6 +4248,31 @@
         if (optBtn && !optBtn.disabled) {
           setBodyParam(optBtn.getAttribute('data-body-param'), optBtn.getAttribute('data-body-option'));
         }
+      });
+    }
+
+    const faceAnchorInput = $('faceAnchorInput');
+    if (faceAnchorInput) {
+      faceAnchorInput.value = state.faceAnchor || '';
+      faceAnchorInput.addEventListener('input', function () {
+        state.faceAnchor = faceAnchorInput.value.slice(0, 200);
+        saveState();
+        renderSidebar();
+      });
+      faceAnchorInput.addEventListener('change', function () {
+        state.faceAnchor = faceAnchorInput.value.replace(/\s+/g, ' ').trim().slice(0, 200);
+        faceAnchorInput.value = state.faceAnchor;
+        saveState();
+        renderSidebar();
+      });
+    }
+    const exportSheetBtn = $('exportCharacterSheetBtn');
+    if (exportSheetBtn) {
+      exportSheetBtn.addEventListener('click', async function () {
+        const text = ENGINE.buildCharacterSheetPrompt(state);
+        const ok = await copyText(text);
+        showToast(ok ? '角色设定图板提示词已复制（用于生成参考图）' : '复制失败，请查看控制台输出');
+        if (!ok) console.log('[角色设定图板提示词]\n' + text);
       });
     }
 
@@ -2411,11 +4310,39 @@
       }
     });
 
+    if (window.CameraPreview) {
+      window.CameraPreview.attachGrid($('cameraGrid'));
+      window.CameraPreview.attachSelect($('shotList'));
+    }
+
     $('shotList').addEventListener('change', function (event) {
+      const moveSelect = event.target.closest('[data-shot-move]');
+      if (moveSelect) {
+        setShotMove(Number(moveSelect.getAttribute('data-shot-move')), moveSelect.getAttribute('data-move-slot'), moveSelect.value);
+        return;
+      }
       const input = event.target.closest('[data-shot-field]');
       if (!input) return;
       updateShotField(Number(input.getAttribute('data-shot-index')), input.getAttribute('data-shot-field'), input.value);
     });
+
+    const shotExpressionList = $('shotExpressionList');
+    if (shotExpressionList) {
+      shotExpressionList.addEventListener('change', function (event) {
+        const select = event.target.closest('[data-shot-expression]');
+        if (!select) return;
+        updateShotField(Number(select.getAttribute('data-shot-expression')), 'expressionId', select.value);
+      });
+    }
+
+    const shotMoveList = $('shotMoveList');
+    if (shotMoveList) {
+      shotMoveList.addEventListener('change', function (event) {
+        const select = event.target.closest('[data-shot-move]');
+        if (!select) return;
+        setShotMove(Number(select.getAttribute('data-shot-move')), select.getAttribute('data-move-slot'), select.value);
+      });
+    }
 
     $('referenceSlots').addEventListener('click', function (event) {
       const button = event.target.closest('[data-ref-action]');
@@ -2433,9 +4360,55 @@
     });
     $('refImageInput').addEventListener('change', handleReferenceFile);
 
+    const videoMotionCard = $('videoMotionCard');
+    if (videoMotionCard) {
+      videoMotionCard.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-video-motion-action]');
+        if (!button) return;
+        if (button.getAttribute('data-video-motion-action') === 'choose') openVideoMotionPicker();
+        else if (button.getAttribute('data-video-motion-action') === 'remove') {
+          clearVideoMotionRef();
+          sync({ toast: '已移除动作参考视频' });
+        }
+      });
+    }
+    const videoMotionInput = $('videoMotionInput');
+    if (videoMotionInput) videoMotionInput.addEventListener('change', handleVideoMotionFile);
+
+    const videoSubjectCard = $('videoSubjectCard');
+    if (videoSubjectCard) {
+      videoSubjectCard.addEventListener('click', function (event) {
+        const button = event.target.closest('[data-video-subject-action]');
+        if (!button) return;
+        if (button.getAttribute('data-video-subject-action') === 'choose') openVideoSubjectPicker();
+        else if (button.getAttribute('data-video-subject-action') === 'remove') {
+          clearVideoSubjectRef();
+          sync({ toast: '已移除人物主角参考图' });
+        }
+      });
+    }
+    const videoSubjectInput = $('videoSubjectInput');
+    if (videoSubjectInput) videoSubjectInput.addEventListener('change', handleVideoSubjectFile);
+
     document.addEventListener('click', function (event) {
       const action = event.target.closest('[data-action]');
-      if (action && action.getAttribute('data-action') === 'switch-character') switchToCharacter();
+      if (action) {
+        const act = action.getAttribute('data-action');
+        if (act === 'switch-character') switchToCharacter();
+        else if (act === 'goto-step') setStep(Number(action.getAttribute('data-step-target')), { scroll: true });
+      }
+      const syncBtn = event.target.closest('[data-global-sync]');
+      if (syncBtn) {
+        applyGlobalToAllShots(syncBtn.getAttribute('data-global-sync'));
+        return;
+      }
+      const choiceBtn = event.target.closest('[data-global-choice]');
+      if (choiceBtn) {
+        const key = choiceBtn.getAttribute('data-global-field');
+        if (choiceBtn.getAttribute('data-global-choice') === 'apply') applyGlobalToAllShots(key);
+        else { pendingGlobalChoice = ''; render(); }
+        return;
+      }
       const jump = event.target.closest('[data-look-jump]');
       if (jump) {
         const target = $(jump.getAttribute('data-look-jump'));
@@ -2470,6 +4443,10 @@
 
     window.addEventListener('hashchange', function () {
       const index = parseHash();
+      if (isProjectGateBlocked()) {
+        if (index !== null && index !== currentStep) updateHash();
+        return;
+      }
       if (index !== null && index !== currentStep) {
         currentStep = index;
         render();
@@ -2509,6 +4486,7 @@
     centerActiveStep('auto');
     renderSettingsSummary();
     renderActiveProject();
+    renderProjectGate();
     if (window.ServiceMonitor) {
       window.ServiceMonitor.onChange(handleServiceChange);
       window.ServiceMonitor.start();
@@ -2519,6 +4497,7 @@
         origin: window.location ? (window.location.origin || window.location.href || '') : ''
       });
     }
+    checkLocalProjects();
   }
 
   init();

@@ -7,7 +7,10 @@
   <meta name="theme-color" content="#0b0910">
   <title>MiniMax H3 热舞分镜工坊</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0910'/%3E%3Ctext x='32' y='44' font-family='Arial,sans-serif' font-size='34' font-weight='700' text-anchor='middle' fill='%23ff6b9d'%3EH3%3C/text%3E%3C/svg%3E">
-  <link rel="stylesheet" href="assets/styles.css?v=20261217e">
+  <link rel="stylesheet" href="assets/styles.css?v=20261222t">
+  <link rel="stylesheet" href="assets/stage-preview.css?v=20261222t">
+  <link rel="stylesheet" href="assets/look-preview.css?v=20261222t">
+  <link rel="stylesheet" href="assets/motion-preview.css?v=20261222t">
 </head>
 <body>
   <div class="app-shell">
@@ -33,7 +36,7 @@
       <span class="service-banner-icon" aria-hidden="true">!</span>
       <div class="service-banner-copy">
         <strong>服务中断</strong>
-        <span id="serviceBannerText">无法连接本地服务。命令行窗口已关闭或服务端口已停止监听；当前页面仍可继续编辑，但刷新或重新打开前请先重新运行启动脚本（端口 16678）。</span>
+        <span id="serviceBannerText">无法连接本地服务。命令行窗口已关闭或服务端口已停止监听；新建、打开、保存与删除项目都会失败，请重新运行启动脚本（端口 16678），恢复后会自动重新检测。</span>
       </div>
       <button class="btn btn-ghost btn-small" id="serviceRetryBtn" type="button">立即重试</button>
     </div>
@@ -44,12 +47,12 @@
     </section>
 
     <main class="layout">
-      <aside class="project-rail" aria-label="项目管理">
+      <aside class="project-rail" aria-label="项目与设置">
         <div class="rail-head">
           <span class="rail-mark" aria-hidden="true">P</span>
           <div>
-            <p class="eyebrow">PROJECTS</p>
-            <strong>项目管理</strong>
+            <p class="eyebrow">PROJECTS &amp; SETTINGS</p>
+            <strong>项目与设置</strong>
           </div>
         </div>
         <div class="rail-current">
@@ -62,12 +65,16 @@
           <button class="rail-nav-btn" id="openProjectBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">▤</span><span>打开项目</span></button>
           <button class="rail-nav-btn" id="deleteProjectBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">×</span><span>删除项目</span></button>
           <button class="rail-nav-btn" id="railModelSettingsBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">⚙</span><span>模型设置</span></button>
+          <button class="rail-nav-btn" id="railVersionBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">↻</span><span>版本更新</span></button>
+          <button class="rail-nav-btn" id="railAboutBtn" type="button"><span class="rail-btn-icon" aria-hidden="true">i</span><span>关于</span></button>
         </nav>
         <div class="rail-foot">
           <p>项目保存在应用目录下的 <code>Proj/</code></p>
-          <p class="rail-foot-note">项目操作需要本地服务在线。</p>
+          <p class="rail-foot-note">需先新建或打开项目，才能继续 01–08 步；项目操作需要本地服务在线。<span class="build-stamp">界面构建 20261222t</span></p>
         </div>
       </aside>
+
+      <section class="project-gate" id="projectGate" aria-live="polite" hidden></section>
 
       <section class="main-panel" aria-live="polite">
         <div class="panel-head" id="panelHead">
@@ -146,6 +153,24 @@
             </div>
             <input id="refImageInput" type="file" accept="image/*" hidden>
 
+            <div class="field-group" id="videoMotionGroup" hidden>
+              <div class="field-head">
+                <div><span class="field-label">动作参考视频</span><span class="field-hint" id="videoMotionHint"></span></div>
+              </div>
+              <div class="video-motion-card" id="videoMotionCard"></div>
+              <p class="field-note">视频仅在本机预览，不写入项目配置；配置只保存文件名、时长与大小。加载项目后需重新选择视频。提示词会要求复刻视频中人物的姿势与动作轨迹。</p>
+            </div>
+            <input id="videoMotionInput" type="file" accept="video/*" hidden>
+
+            <div class="field-group" id="videoSubjectGroup" hidden>
+              <div class="field-head">
+                <div><span class="field-label">人物主角参考</span><span class="field-hint" id="videoSubjectHint"></span></div>
+              </div>
+              <div class="video-subject-card" id="videoSubjectCard"></div>
+              <p class="field-note">上传一张人物图片指定成片主角的五官、发型与身材比例；动作仍复刻上方参考视频，参考视频中人物的身份、服装、背景与机位不会被复制。图片仅在本机预览，不写入项目配置；配置只保存文件名与大小，加载项目后需重新选择图片。</p>
+            </div>
+            <input id="videoSubjectInput" type="file" accept="image/*" hidden>
+
             <label class="switch-row" id="audioToggleRow">
               <span>
                 <strong>包含环境声 / 配乐</strong>
@@ -176,9 +201,23 @@
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">表情与眼神</span><span class="field-hint">热辣感主要靠这里</span></div>
+                <div><span class="field-label">视觉气质</span><span class="field-hint">从摄影角度定义成片的观看气质</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="visualMoodGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">表情与眼神 <span class="global-default-tag">全局默认</span></span><span class="field-hint">热辣感主要靠这里；作为全部镜头的默认表情，可在下方或 07 逐镜覆盖</span></div>
+                <button class="btn btn-small btn-ghost" data-global-sync="expression" type="button">全部跟随全局</button>
               </div>
               <div class="choice-grid" id="expressionGrid"></div>
+              <div class="global-choice" id="expressionChoice" hidden></div>
+              <details class="per-shot-expression" id="perShotExpression">
+                <summary>逐镜表情精修 <span class="summary-hint" id="shotExpressionSummary">可为每个镜头单独指定，默认跟随上面的全局表情</span></summary>
+                <div class="per-shot-expression-body" id="shotExpressionList"></div>
+                <p class="field-note">与「07 分镜 · 逐镜精修」里每张镜头卡的表情下拉是同一份设置，改任意一处都会同步。镜头数量在 07 分镜确定。</p>
+              </details>
             </div>
 
             <div class="field-group" id="bpmGroup">
@@ -187,6 +226,83 @@
               </div>
               <select id="bpmSelect" class="select" aria-label="BPM"></select>
             </div>
+
+            <div class="field-group music-group" id="musicGroup">
+              <div class="field-head">
+                <div><span class="field-label">背景音乐风格</span><span class="field-hint">必选 · 决定配乐的曲风与质感</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="musicStyleGrid"></div>
+              <label class="switch-row music-vocal-row" id="bgmVocalRow">
+                <span>
+                  <strong>BGM 不含人声（纯音乐伴奏）</strong>
+                  <small id="bgmInstrumentalNote">勾选后配乐为纯音乐伴奏，不出现人声、歌词或念白；取消勾选允许人声演唱。</small>
+                </span>
+                <span class="switch">
+                  <input type="checkbox" id="bgmInstrumental" checked>
+                  <span class="switch-track" aria-hidden="true"></span>
+                </span>
+              </label>
+              <p class="field-note music-ref-hint" id="musicAudioRefHint" hidden></p>
+              <div class="music-custom" id="musicCustomGroup" hidden>
+                <label class="field-label" for="musicStyleCustom">自定义曲风</label>
+                <input class="txt-input" id="musicStyleCustom" type="text" maxlength="120" autocomplete="off" placeholder="例如：暗黑合成器 + 模拟低音，缓慢推进">
+                <p class="field-note">直接写入配乐字段；留空时回退到当前舞种的默认曲风。</p>
+              </div>
+            </div>
+
+            <div class="field-group music-group" id="musicRecGroup">
+              <div class="field-head">
+                <div><span class="field-label">从音频识别风格 <span class="optional-tag">可选</span></span><span class="field-hint">分析 BPM 与曲风，结果由你确认</span></div>
+              </div>
+              <p class="field-note">上传一段 15–30 秒、能代表整首曲子的音乐片段（与下方「音频参考」用途不同，那段是尾部衔接用）。本地先分析节拍、调性与音色并给出候选曲风；点选候选才会写入上方风格与 BPM，不点选不会改动你的选择。</p>
+              <div class="audio-ref-actions">
+                <button class="btn btn-small btn-ghost" id="musicRecUploadBtn" type="button">＋ 上传识别片段</button>
+                <button class="btn btn-small btn-primary" id="musicRecRunBtn" type="button">✦ 开始识别</button>
+              </div>
+              <div class="music-rec-clip" id="musicRecClip" hidden>
+                <strong id="musicRecClipName"></strong>
+                <audio id="musicRecPlayer" controls preload="metadata"></audio>
+                <button class="btn btn-small btn-ghost" id="musicRecClearBtn" type="button">移除</button>
+              </div>
+              <p class="field-note" id="musicRecProgress" hidden></p>
+              <div class="music-rec-result" id="musicRecResult" hidden></div>
+              <label class="music-rec-ai"><input type="checkbox" id="musicRecUseAi" checked> 让当前模型也听一遍，给出 AI 二次意见（Gemini / 支持音频的 OpenAI 模型；Claude 不支持）</label>
+              <div class="llm-trace-slot" id="musicRecTrace" data-llm-trace="musicRec" hidden></div>
+            </div>
+            <input id="musicRecInput" type="file" accept="audio/*" hidden>
+
+            <div class="field-group music-group" id="audioRefGroup">
+              <div class="field-head">
+                <div><span class="field-label">音频参考 <span class="optional-tag">可选</span></span><span class="field-hint">上传目标曲目让角色跟跳，或传入上一段音频做衔接</span></div>
+              </div>
+              <p class="field-note">上传目标曲目后，本地自动分析 BPM 与调性并填入上方 BPM。用途可选「跟着跳」或「段落衔接」：跟着跳会要求动作踩在这首曲子的节拍上；段落衔接则是让 B 段音乐接上 A 段尾音。仅在本机读取预览，生成时请在 H3 平台一并上传该音频。</p>
+              <div class="audio-ref-purpose" id="audioRefPurpose" hidden>
+                <span class="field-label">用途</span>
+                <div class="purpose-switch" role="group" aria-label="音频参考用途">
+                  <button class="purpose-btn" data-purpose="rhythm" type="button">♪ 跟着这首跳</button>
+                  <button class="purpose-btn" data-purpose="bridge" type="button">⇢ 段落衔接</button>
+                </div>
+              </div>
+              <div class="audio-ref-body" id="audioRefBody">
+                <div class="audio-ref-empty" id="audioRefEmpty">尚未添加音频参考</div>
+                <div class="audio-ref-card" id="audioRefCard" hidden>
+                  <div class="audio-ref-meta">
+                    <strong id="audioRefName"></strong>
+                    <span id="audioRefDetail"></span>
+                  </div>
+                  <div class="audio-ref-analysis" id="audioRefAnalysis" hidden></div>
+                  <audio id="audioRefPlayer" controls preload="metadata"></audio>
+                  <button class="btn btn-small btn-ghost" id="removeAudioRefBtn" type="button">移除</button>
+                </div>
+              </div>
+              <div class="audio-ref-actions">
+                <button class="btn btn-small btn-ghost" id="addAudioFileBtn" type="button">＋ 上传音频文件</button>
+                <button class="btn btn-small btn-ghost" id="addAudioVideoBtn" type="button">＋ 从视频提取音频</button>
+              </div>
+              <p class="field-note" id="audioRefProgress" hidden></p>
+            </div>
+            <input id="audioFileInput" type="file" accept="audio/*" hidden>
+            <input id="audioVideoInput" type="file" accept="video/*" hidden>
           </section>
 
           <!-- 03 · LOOK -->
@@ -194,6 +310,8 @@
             <div class="look-section-nav" aria-label="造型分组快速定位">
               <span class="look-section-nav-label">造型分组</span>
               <button type="button" class="pill" data-look-jump="outfitGroup">服装</button>
+              <button type="button" class="pill" data-look-jump="fabricGroup">面料</button>
+              <button type="button" class="pill" data-look-jump="accessoryGroup">配饰</button>
               <button type="button" class="pill" data-look-jump="hairGroup">发型</button>
               <button type="button" class="pill" data-look-jump="makeupGroup">妆容</button>
               <button type="button" class="pill" data-look-jump="bodyGroup">身材</button>
@@ -219,6 +337,13 @@
                 </div>
                 <div class="custom-saved-list" hidden></div>
               </div>
+            </div>
+
+            <div class="field-group" id="fabricGroup">
+              <div class="field-head">
+                <div><span class="field-label">面料与反光</span><span class="field-hint">决定高光形状与运动时的质感</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="fabricGrid"></div>
             </div>
 
             <div class="field-group" id="hairGroup">
@@ -251,6 +376,13 @@
               </div>
             </div>
 
+            <div class="field-group" id="accessoryGroup">
+              <div class="field-head">
+                <div><span class="field-label">配饰与动势</span><span class="field-hint">让腰链、耳饰、丝带等跟随动作产生视觉线</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="accessoryGrid"></div>
+            </div>
+
             <div class="field-group" id="bodyGroup">
               <div class="field-head">
                 <div><span class="field-label">身材</span><span class="field-hint">配置舞者的身型、手臂、胸部、腰部、胯部、臀部与腿长；也可选「与参考图一致」</span></div>
@@ -259,6 +391,16 @@
               <p class="field-note" id="bodyModeNote"></p>
               <div class="body-params" id="bodyParams"></div>
               <p class="body-preview" id="bodyPreview"></p>
+            </div>
+
+            <div class="field-group" id="faceAnchorGroup">
+              <div class="field-head">
+                <div><span class="field-label">五官锚点 <span class="optional-tag">可选</span></span><span class="field-hint">用具体比例锁定人物长相，全片保持一致；填入后写入视频提示词的「全片一致性」段，并用于生成设定图板</span></div>
+              </div>
+              <textarea class="txt-input" id="faceAnchorInput" rows="3" maxlength="200" placeholder="例：脸长宽约 1.42:1，三庭 1:1.03:0.97，五眼 4.5:5:1，鼻尖角约 13°，上下唇 1:1.3，自然杏眼、鼻梁挺直、唇色淡玫瑰粉，保留真实皮肤纹理"></textarea>
+              <p class="field-note">留空则沿用当前参考图或默认一致性描述；数值化描述越具体，角色跨镜一致性越稳定。</p>
+              <button class="btn btn-small btn-ghost anchor-export-btn" id="exportCharacterSheetBtn" type="button">导出角色设定图板提示词（用于生成参考图）</button>
+              <p class="field-note">设定图板提示词仅用于前期生成人物参考图（16:9 半身像 + 三视图 + 局部特写），不写入 H3 视频提示词；生成后可直接复制到 GPT / 即梦 / Midjourney 等绘图工具。</p>
             </div>
           </section>
 
@@ -316,6 +458,19 @@
                 <div class="custom-saved-list" hidden></div>
               </div>
             </div>
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">空间纵深</span><span class="field-hint">前景、主体、背景如何分层</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="stageDepthGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">光形与光质</span><span class="field-hint">柔光、硬光、轮廓光、可见光束等</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="lightShapeGrid"></div>
+            </div>
           </section>
 
           <!-- 05 · CAMERA -->
@@ -330,9 +485,11 @@
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">主景别</span><span class="field-hint">AI 自动识别 · 可自由选择，不再限制动作与运镜</span></div>
+                <div><span class="field-label">主景别 <span class="global-default-tag">全局默认</span></span><span class="field-hint">AI 自动识别 · 可自由选择；07 分镜可逐镜覆盖</span></div>
+                <button class="btn btn-small btn-ghost" data-global-sync="framing" type="button">套用到全部镜头</button>
               </div>
               <p class="auto-value" id="framingAuto"></p>
+              <div class="global-choice" id="framingChoice" hidden></div>
               <details class="manual-detail">
                 <summary>手动调整</summary>
                 <div class="choice-grid" id="framingGrid"></div>
@@ -342,7 +499,7 @@
 
             <div class="field-group">
               <div class="field-head">
-                <div><span class="field-label">主镜机位</span><span class="field-hint">分镜会在主镜头基础上安排每镜运镜；可选「自定义」</span></div>
+                <div><span class="field-label">主镜机位</span><span class="field-hint">分镜会在主镜头基础上安排每镜机位；可选「自定义」</span></div>
               </div>
               <div class="choice-grid" id="angleGrid"></div>
               <div class="custom-entry" id="angleCustomBox" hidden>
@@ -357,7 +514,8 @@
 
             <div class="field-group" id="cameraMoveGroup">
               <div class="field-head">
-                <div><span class="field-label">主运镜</span><span class="field-hint">只选一个镜头运动；会应用到第 1 镜，可选「自定义」</span></div>
+                <div><span class="field-label">主运镜 <span class="global-default-tag">全局默认</span></span><span class="field-hint">只选一个镜头运动；默认应用到第 1 镜，可套用到全部镜头或逐镜覆盖</span></div>
+                <button class="btn btn-small btn-ghost" data-global-sync="camera" type="button">套用到全部镜头</button>
               </div>
               <div class="choice-grid" id="cameraGrid"></div>
               <div class="custom-entry" id="cameraCustomBox" hidden>
@@ -368,7 +526,17 @@
                 </div>
                 <div class="custom-saved-list" hidden></div>
               </div>
+              <div class="global-choice" id="cameraChoice" hidden></div>
               <p class="field-note" id="cameraNote"></p>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">运镜速度 <span class="global-default-tag">全局默认</span></span><span class="field-hint">作为运镜修饰语写入每一镜；可在 07 分镜逐镜覆盖</span></div>
+                <button class="btn btn-small btn-ghost" data-global-sync="speed" type="button">全部跟随全局</button>
+              </div>
+              <div class="choice-grid" id="speedGrid"></div>
+              <div class="global-choice" id="speedChoice" hidden></div>
             </div>
 
             <div class="field-group">
@@ -383,15 +551,55 @@
                 <div class="custom-saved-list" hidden></div>
               </div>
             </div>
+            <div class="field-group">
+              <div class="field-head"><span class="field-label">景深</span><span class="field-hint">控制主体与环境的清晰度关系</span></div>
+              <select id="dofSelect" class="select" aria-label="景深"></select>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">焦点策略</span><span class="field-hint">焦点始终在脸，还是随动作转移</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="focusGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">稳定方式</span><span class="field-hint">三脚架、稳定器、手持或肩扛的观看感</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="stabilizationGrid"></div>
+            </div>
           </section>
 
-          <!-- 07 · MOTION -->
-          <section class="step-panel" data-step="6" hidden>
+          <!-- 06 · MOTION -->
+          <section class="step-panel" data-step="5" hidden>
             <div class="field-group">
               <div class="field-head">
                 <div><span class="field-label">导演模板</span><span class="field-hint">只设置动作风格（舞种、BPM、动作链），不改视频时长</span></div>
               </div>
               <div class="choice-grid choice-grid-2" id="presetGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">剧情运镜灵感卡 <span class="optional-tag">可选</span></span><span class="field-hint">一键套用镜头语言（运镜、速度、转场、灯光、光形）；不改变舞种、BPM 与动作链</span></div>
+              </div>
+              <div class="choice-grid choice-grid-2" id="cinematicIdeaGrid"></div>
+              <p class="field-note">灵感卡只写镜头语言，可与任意导演模板叠加；套用后仍可在步骤 04–05 与 07 分镜单独微调。</p>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">动作质感</span><span class="field-hint">卡点爆发、丝滑连贯、慢速控制等</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="moveQualityGrid"></div>
+            </div>
+
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">动作焦点</span><span class="field-hint">摄影时优先跟随的身体区域</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="bodyFocusGrid"></div>
             </div>
 
             <div class="field-group" id="startPoseGroup">
@@ -431,8 +639,8 @@
             </label>
           </section>
 
-          <!-- 06 · STORYBOARD -->
-          <section class="step-panel" data-step="5" hidden>
+          <!-- 07 · STORYBOARD -->
+          <section class="step-panel" data-step="6" hidden>
             <div class="field-group">
               <div class="field-head">
                 <div><span class="field-label">分镜结构</span><span class="field-hint">先拆镜，再按 H3 时间线写提示词</span></div>
@@ -443,17 +651,42 @@
 
             <div class="field-group" id="storyboardCountRow">
               <div class="field-head">
-                <div><span class="field-label">镜头数量</span><span class="field-hint">镜头数决定下一步动作库上限（每镜 1–2 个动作）</span></div>
+                <div><span class="field-label">镜头数量</span><span class="field-hint">镜头数决定 06 动作库上限；动作已在 06 选好，在这里逐镜分配</span></div>
               </div>
               <div class="pill-row" id="storyboardCountGrid"></div>
             </div>
 
+            <div class="field-group">
+              <div class="field-head">
+                <div><span class="field-label">剪辑节奏</span><span class="field-hint">决定镜头切点与停留时长</span></div>
+              </div>
+              <div class="choice-grid choice-grid-3" id="cutRhythmGrid"></div>
+            </div>
+
             <div class="storyboard-warnings" id="storyboardWarnings" hidden></div>
+
+            <div class="shot-refine-head">
+              <div>
+                <p class="eyebrow">PER-SHOT REFINEMENT</p>
+                <h3>逐镜精修</h3>
+                <p class="field-note">每张镜头卡 = 该镜的完整配置：景别、运镜、表情、速度、站位、转场与动作（1–2 个）。表情与速度选「跟随全局」时沿用 02 表情 / 05 运镜速度的全局默认值；动作已在 06 动作库勾选好，这里为每镜安排，也可回 06 调整全局动作池。</p>
+              </div>
+              <button class="btn btn-small btn-ghost" data-action="goto-step" data-step-target="5" type="button">← 回 06 动作库</button>
+            </div>
             <div class="shot-list" id="shotList"></div>
 
             <div class="storyboard-preview">
               <div class="field-head"><span class="field-label">时间轴预览</span></div>
               <div class="timeline-list" id="storyboardTimeline"></div>
+            </div>
+
+            <div class="field-group" id="shotMoveGroup">
+              <div class="field-head">
+                <div><span class="field-label">逐镜动作分配 <span class="global-default-tag">只读摘要</span></span><span class="field-hint" id="shotMoveHint"></span></div>
+                <button class="btn btn-small btn-ghost" data-action="goto-step" data-step-target="5" type="button">← 回 06 调整动作库</button>
+              </div>
+              <div class="shot-move-list shot-move-summary" id="shotMoveList"></div>
+              <p class="field-note" id="shotMoveNote">每一镜已安排的动作；如需增删全局动作，回到 06 动作库，或直接改上方镜头卡的动作 1 / 动作 2。</p>
             </div>
           </section>
 
@@ -627,15 +860,80 @@
     </div>
   </div>
 
-  <script src="assets/data.js?v=20261217e"></script>
-  <script src="assets/prompt-engine.js?v=20261217e"></script>
-  <script src="assets/custom-library.js?v=20261217e"></script>
-  <script src="assets/project-manager.js?v=20261217e"></script>
-  <script src="assets/llm-settings.js?v=20261217e"></script>
-  <script src="assets/llm-trace.js?v=20261217e"></script>
-  <script src="assets/llm-client.js?v=20261217e"></script>
-  <script src="assets/visual-recognizer.js?v=20261217e"></script>
-  <script src="assets/service-monitor.js?v=20261217e"></script>
-  <script src="assets/app.js?v=20261217e"></script>
+  <!-- 版本更新中心 -->
+  <div class="modal-overlay" id="versionModal" hidden>
+    <div class="modal modal-info" role="dialog" aria-modal="true" aria-labelledby="versionModalTitle">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">SYSTEM · UPDATE</p>
+          <h2 id="versionModalTitle">版本更新</h2>
+          <p class="modal-sub">检查本机版本与 GitHub 仓库是否一致，并可列出仓库上的全部版本。</p>
+        </div>
+        <button class="btn btn-ghost btn-small" id="closeVersionModal" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body" id="versionModalBody">
+        <div class="version-overview" id="versionOverview"></div>
+        <div class="version-actions">
+          <button class="btn btn-primary btn-small" id="checkVersionBtn" type="button">检查更新</button>
+          <button class="btn btn-ghost btn-small" id="listVersionsBtn" type="button">获取所有版本</button>
+          <a class="btn btn-ghost btn-small" id="versionRepoLink" href="https://github.com/jamesjiang8280/dance_video_prompt_generator" target="_blank" rel="noopener noreferrer">打开 GitHub 仓库 ↗</a>
+        </div>
+        <div class="version-result" id="versionResult">
+          <p class="version-hint">点击「检查更新」比较本机与 GitHub 版本；点击「获取所有版本」查看仓库发布记录与提交历史。需要联网。</p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <p class="field-note">版本信息来自 GitHub 公共接口，无需登录；网络不可用时会显示离线提示。</p>
+        <button class="btn btn-primary btn-small" id="doneVersionModal" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 关于 -->
+  <div class="modal-overlay" id="aboutModal" hidden>
+    <div class="modal modal-info modal-about" role="dialog" aria-modal="true" aria-labelledby="aboutModalTitle">
+      <div class="modal-head">
+        <div>
+          <p class="eyebrow">ABOUT</p>
+          <h2 id="aboutModalTitle">关于</h2>
+          <p class="modal-sub">关于本平台与当前版本信息。</p>
+        </div>
+        <button class="btn btn-ghost btn-small" id="closeAboutModal" type="button" aria-label="关闭">✕</button>
+      </div>
+      <div class="modal-body" id="aboutModalBody">
+        <div class="about-hero">
+          <span class="about-mark" aria-hidden="true">P</span>
+          <div>
+            <h3>MiniMax H3 热舞分镜工坊</h3>
+            <p>本地运行的分镜提示词工作台 · 只服务 MiniMax H3</p>
+          </div>
+        </div>
+        <div class="about-grid" id="aboutGrid"></div>
+        <div class="about-note">
+          <p>本平台为纯前端界面 + 本地项目服务。首次使用需先新建项目；没有选定项目时工作区保持锁定，无法继续 01–08 步。配置缓存在浏览器本地，项目文件保存在应用目录的 <code>Proj/</code> 文件夹。API 密钥仅存于本机，不会上传。</p>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <p class="field-note">如需检查是否有新版本，请在左侧「版本更新」中查看。</p>
+        <button class="btn btn-primary btn-small" id="doneAboutModal" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="assets/data.js?v=20261222t"></script>
+  <script src="assets/prompt-engine.js?v=20261222t"></script>
+  <script src="assets/custom-library.js?v=20261222t"></script>
+  <script src="assets/project-manager.js?v=20261222t"></script>
+  <script src="assets/llm-settings.js?v=20261222t"></script>
+  <script src="assets/llm-trace.js?v=20261222t"></script>
+  <script src="assets/llm-client.js?v=20261222t"></script>
+  <script src="assets/audio-analyzer.js?v=20261222t"></script>
+  <script src="assets/visual-recognizer.js?v=20261222t"></script>
+  <script src="assets/service-monitor.js?v=20261222t"></script>
+  <script src="assets/camera-preview.js?v=20261222t"></script>
+  <script src="assets/stage-preview.js?v=20261222t"></script>
+  <script src="assets/look-preview.js?v=20261222t"></script>
+  <script src="assets/motion-preview.js?v=20261222t"></script>
+  <script src="assets/app.js?v=20261222t"></script>
 </body>
 </html>

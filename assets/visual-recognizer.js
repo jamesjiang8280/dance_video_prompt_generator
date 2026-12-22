@@ -186,6 +186,19 @@
     catch (error) { return null; }
   }
 
+  function looksTruncated(text) {
+    var raw = String(text || '').trim();
+    var fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(raw);
+    if (fenced) raw = fenced[1].trim();
+    if (!raw) return false;
+    var opens = (raw.match(/{/g) || []).length;
+    var closes = (raw.match(/}/g) || []).length;
+    var bracketsOpen = (raw.match(/\[/g) || []).length;
+    var bracketsClose = (raw.match(/\]/g) || []).length;
+    return opens > closes || bracketsOpen > bracketsClose ||
+      (/[,:]\s*["'][^"']*$/.test(raw)) || /[a-zA-Z0-9一二三四五六七八九十]$/.test(raw) && raw.indexOf('{') !== -1 && closes === 0;
+  }
+
   function cleanPhrase(value, maxLength) {
     if (typeof value !== 'string') return '';
     return value.replace(/[\r\n\t]+/g, ' ').replace(/\s{2,}/g, ' ').trim().slice(0, maxLength || 180);
@@ -245,8 +258,19 @@
     var Trace = global.LLMTrace;
     var channel = options.traceChannel || '';
 
+    // 识别需要一次返回 14 个字段的完整 JSON；思考型模型会先消耗输出额度。
+    // 这里不再用固定的 1200 max_tokens，而是沿用「模型设置」中的上限，
+    // 并由 LLMClient 在未通过校验时自动提高额度重试。
+    function isValidResult(text) {
+      return Boolean(sanitize(extractJson(text), count));
+    }
+
     function traceOptions(fields) {
-      var merged = { maxTokens: 1200, temperature: 0 };
+      var merged = {
+        temperature: 0,
+        validateResult: isValidResult,
+        validationError: '模型返回的景别/姿态 JSON 不完整或无法解析（通常是思考过程占用了输出额度）'
+      };
       if (channel) {
         Object.keys(fields).forEach(function (key) { merged[key] = fields[key]; });
         merged.traceChannel = channel;
@@ -279,14 +303,18 @@
         }
         return { values: values, source: source };
       } catch (error) {
+        var reason = error && error.message ? error.message : String(error);
+        if (looksTruncated(text)) {
+          reason = '模型输出在 JSON 中途被截断（输出额度不足或思考过程占用额度）；已自动提高上限重试仍失败。';
+        }
         if (round) {
-          Trace.fail(round, error && error.message ? error.message : String(error), {
+          Trace.fail(round, reason, {
             key: 'parse',
             label: '解析模型返回的 JSON',
-            detail: '模型返回的内容无法解析为有效的景别/姿态 JSON'
+            detail: reason
           });
         }
-        throw error;
+        throw new Error(reason);
       }
     }
 
@@ -329,6 +357,7 @@
   global.VisualRecognizer = {
     recognize: recognize,
     extractJson: extractJson,
+    looksTruncated: looksTruncated,
     sanitize: sanitize,
     buildUserPrompt: buildUserPrompt,
     SYSTEM_PROMPT: SYSTEM_PROMPT

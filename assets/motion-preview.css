@@ -1,0 +1,340 @@
+/* ===== 动作选项悬停预览（步骤 06 导演模板 / 灵感卡 / 动作质感 / 动作焦点 / 起始姿态 / 动作库） =====
+ * Top: real reference photo (assets/previews/motion/<scene>.jpg), or a 2x2 quad
+ * (运镜 / 灯光 / 光形 / 转场) for cinematic idea cards. Bottom: looped inline
+ * SVG motion schematic. Mirrors look-preview.css / stage-preview.css.
+ */
+
+.motion-preview-pop {
+  position: fixed;
+  z-index: 120;
+  width: 276px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.motion-preview-pop.is-quad { width: 322px; }
+.motion-preview-pop.is-open { opacity: 1; visibility: visible; transform: none; }
+.motion-preview-pop:not(.is-open) .mp-stage *,
+.motion-preview-pop:not(.is-open) .mp-qstage * { animation-play-state: paused !important; }
+
+/* ---------- real reference photo (top) ---------- */
+
+.mp-real {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0912;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.mp-real img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mp-real::after {
+  content: '参考图';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(0, 0, 0, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+/* ---------- bottom strip: animated schematic + caption ---------- */
+
+.mp-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding-top: 8px;
+}
+.mp-stage {
+  position: relative;
+  flex: 0 0 104px;
+  width: 104px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: radial-gradient(120% 100% at 50% 28%, #3a1e36 0%, #1a1020 58%, #08060c 100%);
+  color: #fff0f6;
+  isolation: isolate;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.mp-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), transparent 40%);
+  box-shadow: inset 0 0 26px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+  z-index: 20;
+}
+.mp-scene { position: absolute; inset: 0; overflow: hidden; }
+.mp-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.mp-art * { transform-box: view-box; }
+.mp-tag {
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  z-index: 25;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.74);
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.mp-caption {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  padding: 1px 2px 2px 0;
+}
+.mp-caption strong { display: inline; font-size: 12.5px; color: var(--text); }
+.mp-caption .mp-en { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.3; color: var(--faint); }
+.mp-caption em { display: block; margin-top: 4px; font-size: 11px; line-height: 1.4; font-style: normal; color: var(--muted); }
+
+/* fallback: no reference photo → original full-width schematic layout */
+.motion-preview-pop.no-real .mp-meta { display: block; padding-top: 0; }
+.motion-preview-pop.no-real .mp-meta .mp-stage { width: 100%; border-radius: 10px; }
+.motion-preview-pop.no-real .mp-meta .mp-caption {
+  padding: 8px 4px 2px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 3px;
+  align-items: baseline;
+}
+.motion-preview-pop.no-real .mp-meta .mp-caption strong { display: inline; font-size: 13px; }
+.motion-preview-pop.no-real .mp-meta .mp-caption .mp-en { display: inline; margin-top: 0; font-size: 11px; }
+.motion-preview-pop.no-real .mp-meta .mp-caption em { grid-column: 1 / -1; margin-top: 0; font-size: 11.5px; }
+
+/* ---------- 3.5s looped motion primitives ---------- */
+
+.mp-trace { animation: mp-trace 3.5s ease-in-out infinite; }
+.mp-shadow { animation: mp-shadow 3.5s ease-in-out infinite; }
+.mp-zone { fill: rgba(255, 111, 176, 0.16); stroke: #ff74b8; stroke-width: 2; stroke-dasharray: 5 5; animation: mp-zone 3.5s ease-in-out infinite; }
+.mp-beats { display: flex; gap: 5px; position: absolute; left: 12px; bottom: 10px; z-index: 10; }
+.mp-beats i { width: 5px; height: 5px; border-radius: 50%; background: #ff85c0; animation: mp-beat 3.5s ease-in-out infinite; }
+.mp-beats i:nth-child(2) { animation-delay: .28s; }
+.mp-beats i:nth-child(3) { animation-delay: .56s; }
+.mp-beats i:nth-child(4) { animation-delay: .84s; }
+.mp-chain rect { fill: rgba(255, 255, 255, .08); stroke: rgba(255, 255, 255, .16); }
+.mp-chain-flow { stroke: #ff8ac6; stroke-width: 2; stroke-dasharray: 16 220; animation: mp-chain 3.5s linear infinite; }
+
+@keyframes mp-trace { 0%, 100% { opacity: .2; stroke-dashoffset: 0; } 50% { opacity: .85; stroke-dashoffset: -26; } }
+@keyframes mp-shadow { 0%, 100% { transform: scaleX(1); opacity: .42; } 50% { transform: scaleX(.86); opacity: .28; } }
+@keyframes mp-zone { 0%, 100% { opacity: .45; stroke-dashoffset: 0; } 50% { opacity: 1; stroke-dashoffset: -14; } }
+@keyframes mp-beat { 0%, 100% { opacity: .25; transform: scale(.8); } 20% { opacity: 1; transform: scale(1.35); } 45% { opacity: .35; transform: scale(.9); } }
+@keyframes mp-chain { to { stroke-dashoffset: -236; } }
+
+/* head / gaze / hair */
+.mp-a-headtilt .mp-head { transform-origin: 130px 42px; animation: mp-tilt 3.5s ease-in-out infinite; }
+.mp-a-chinlift .mp-head { transform-origin: 130px 42px; animation: mp-chin 3.5s ease-in-out infinite; }
+.mp-a-gaze .mp-head { transform-origin: 130px 42px; animation: mp-gaze 3.5s ease-in-out infinite; }
+.mp-a-hairflip .mp-hair { transform-origin: 130px 25px; animation: mp-hair 3.5s ease-in-out infinite; }
+.mp-a-hairflip .mp-head { transform-origin: 130px 42px; animation: mp-tilt 3.5s ease-in-out infinite; }
+
+/* shoulder / chest / torso */
+.mp-a-shoulder .mp-torso { transform-origin: 130px 52px; animation: mp-shoulder 3.5s ease-in-out infinite; }
+.mp-a-shoulder .mp-arm-l, .mp-a-shoulder .mp-arm-r { transform-origin: 130px 48px; animation: mp-shrug 3.5s ease-in-out infinite; }
+.mp-a-shpop .mp-torso { animation: mp-shpop 3.5s cubic-bezier(.2, .9, .2, 1) infinite; }
+.mp-a-wave .mp-torso { transform-origin: 130px 78px; animation: mp-wave-t 3.5s ease-in-out infinite; }
+.mp-a-wave .mp-head { transform-origin: 130px 42px; animation: mp-wave-h 3.5s ease-in-out infinite; }
+.mp-a-chest .mp-torso { transform-origin: 130px 70px; animation: mp-chest 3.5s cubic-bezier(.2, .9, .2, 1) infinite; }
+.mp-a-twist .mp-torso, .mp-a-twist .mp-head { transform-origin: 130px 60px; animation: mp-twist 3.5s ease-in-out infinite; }
+.mp-a-leanback .mp-torso, .mp-a-leanback .mp-head { transform-origin: 130px 78px; animation: mp-leanb 3.5s ease-in-out infinite; }
+.mp-a-leanfwd .mp-torso, .mp-a-leanfwd .mp-head { transform-origin: 130px 78px; animation: mp-leanf 3.5s ease-in-out infinite; }
+
+/* hips / steps / legs */
+.mp-a-hip .mp-figure { animation: mp-hip 3.5s ease-in-out infinite; }
+.mp-a-hipcircle .mp-figure { animation: mp-hipcircle 3.5s ease-in-out infinite; }
+.mp-a-armwave .mp-arm-l { transform-origin: 120px 49px; animation: mp-arm 3.5s ease-in-out infinite; }
+.mp-a-armwave .mp-arm-r { transform-origin: 140px 49px; animation: mp-arm-r 3.5s ease-in-out infinite; }
+.mp-a-hand .mp-arm-r { transform-origin: 140px 49px; animation: mp-hand 3.5s ease-in-out infinite; }
+.mp-a-step .mp-leg-l { transform-origin: 124px 76px; animation: mp-stepl 3.5s ease-in-out infinite; }
+.mp-a-step .mp-leg-r { transform-origin: 136px 76px; animation: mp-stepr 3.5s ease-in-out infinite; }
+.mp-a-kick .mp-leg-r { transform-origin: 136px 76px; animation: mp-kick 3.5s ease-in-out infinite; }
+.mp-a-squat .mp-figure { transform-origin: 130px 126px; animation: mp-squat 3.5s ease-in-out infinite; }
+.mp-a-bounce .mp-figure { animation: mp-bounce 3.5s cubic-bezier(.2, .85, .25, 1) infinite; }
+
+/* turns / pose */
+.mp-a-turn .mp-figure { transform-origin: 130px 78px; animation: mp-turn 3.5s ease-in-out infinite; }
+.mp-a-spin .mp-figure { transform-origin: 130px 78px; animation: mp-spin 3.5s ease-in-out infinite; }
+.mp-a-pose .mp-figure { transform-origin: 130px 126px; animation: mp-breathe 3.5s ease-in-out infinite; }
+
+/* qualities */
+.mp-a-qsharp .mp-figure { animation: mp-qsharp 3.5s cubic-bezier(.05, .95, .15, 1) infinite; }
+.mp-a-qsmooth .mp-figure { animation: mp-hip 3.5s linear infinite; }
+.mp-a-qcontrolled .mp-figure { animation: mp-qslow 3.5s ease-in-out infinite; }
+.mp-a-qloose .mp-figure { animation: mp-qloose 3.5s ease-in-out infinite; }
+.mp-a-qweighted .mp-figure { transform-origin: 130px 126px; animation: mp-squat 3.5s cubic-bezier(.4, 0, .2, 1) infinite; }
+.mp-a-qfreeze .mp-figure { animation: mp-qfreeze 3.5s step-end infinite; }
+.mp-a-qisolation .mp-torso { transform-origin: 130px 78px; animation: mp-qiso 3.5s ease-in-out infinite; }
+.mp-a-qelastic .mp-figure { animation: mp-qelastic 3.5s cubic-bezier(.3, 1.5, .4, 1) infinite; }
+.mp-a-qsustained .mp-figure { animation: mp-qslow 3.5s cubic-bezier(.7, 0, .3, 1) infinite; }
+.mp-a-qpercussive .mp-figure { animation: mp-qsharp 3.5s steps(4, end) infinite; }
+
+/* focus zones */
+.mp-a-focusfull .mp-figure, .mp-a-focuscore .mp-figure, .mp-a-focuship .mp-figure,
+.mp-a-focusshoulder .mp-figure, .mp-a-focushand .mp-figure, .mp-a-focusleg .mp-figure,
+.mp-a-focusgaze .mp-figure { transform-origin: 130px 126px; animation: mp-breathe 3.5s ease-in-out infinite; }
+.mp-a-focusgaze .mp-head { transform-origin: 130px 42px; animation: mp-gaze 3.5s ease-in-out infinite; }
+/* cinematic idea bottom strip */
+.mp-a-idea .mp-figure { transform-origin: 130px 126px; animation: mp-breathe 3.5s ease-in-out infinite; }
+
+@keyframes mp-tilt { 0%, 100% { transform: rotate(-10deg); } 50% { transform: rotate(12deg); } }
+@keyframes mp-chin { 0%, 100% { transform: translateY(2px) rotate(2deg); } 50% { transform: translateY(-3px) rotate(-9deg); } }
+@keyframes mp-gaze { 0%, 100% { transform: translateY(2px); } 50% { transform: translateY(-2.5px) rotate(-3deg); } }
+@keyframes mp-hair { 0%, 100% { transform: rotate(-18deg) scaleX(1); } 40% { transform: rotate(26deg) scaleX(1.12); } 65% { transform: rotate(-8deg); } }
+@keyframes mp-shoulder { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(4deg); } }
+@keyframes mp-shrug { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes mp-shpop { 0%, 62%, 100% { transform: translateX(0); } 72% { transform: translateX(6px); } 84% { transform: translateX(-2px); } }
+@keyframes mp-wave-t { 0%, 100% { transform: skewX(-7deg); } 50% { transform: skewX(7deg); } }
+@keyframes mp-wave-h { 0%, 100% { transform: translateX(-3px); } 50% { transform: translateX(3px); } }
+@keyframes mp-chest { 0%, 60%, 100% { transform: scaleX(1); } 72% { transform: scaleX(1.1); } 84% { transform: scaleX(.97); } }
+@keyframes mp-twist { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.42); } }
+@keyframes mp-leanb { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-11deg); } }
+@keyframes mp-leanf { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(10deg); } }
+@keyframes mp-hip { 0%, 100% { transform: translateX(-8px); } 50% { transform: translateX(8px); } }
+@keyframes mp-hipcircle { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(8px, 2px); } 50% { transform: translate(0, 5px); } 75% { transform: translate(-8px, 2px); } }
+@keyframes mp-arm { 0%, 100% { transform: rotate(-18deg); } 50% { transform: rotate(22deg); } }
+@keyframes mp-arm-r { 0%, 100% { transform: rotate(18deg); } 50% { transform: rotate(-22deg); } }
+@keyframes mp-hand { 0%, 100% { transform: rotate(12deg); } 45% { transform: rotate(-58deg); } 65% { transform: rotate(-52deg); } }
+@keyframes mp-stepl { 0%, 100% { transform: rotate(0); } 50% { transform: rotate(-18deg) translateY(-4px); } }
+@keyframes mp-stepr { 0%, 100% { transform: rotate(18deg) translateY(-4px); } 50% { transform: rotate(0); } }
+@keyframes mp-kick { 0%, 100% { transform: rotate(0); } 45% { transform: rotate(-58deg); } 65% { transform: rotate(-52deg); } }
+@keyframes mp-squat { 0%, 100% { transform: translateY(0) scaleY(1); } 50% { transform: translateY(10px) scaleY(.88); } }
+@keyframes mp-bounce { 0%, 100% { transform: translateY(0); } 40% { transform: translateY(-10px); } 70% { transform: translateY(0); } }
+@keyframes mp-turn { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.32); } }
+@keyframes mp-spin { 0%, 100% { transform: scaleX(1); } 25% { transform: scaleX(.28); } 50% { transform: scaleX(1); } 75% { transform: scaleX(.28); } }
+@keyframes mp-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-1.8px); } }
+@keyframes mp-qsharp { 0%, 68%, 100% { transform: translateX(-6px); } 74% { transform: translateX(10px) scale(1.03); } 82% { transform: translateX(-3px); } }
+@keyframes mp-qslow { 0%, 100% { transform: translateX(-7px) scale(.98); } 50% { transform: translateX(7px) scale(1.02); } }
+@keyframes mp-qloose { 0%, 100% { transform: rotate(-3deg) translateX(-5px); } 50% { transform: rotate(3deg) translateX(5px); } }
+@keyframes mp-qfreeze { 0%, 24% { transform: translateX(-8px); } 25%, 68% { transform: translateX(8px); } 69%, 100% { transform: translateX(8px) scale(1.04); } }
+@keyframes mp-qiso { 0%, 100% { transform: translateX(-6px); } 50% { transform: translateX(6px); } }
+@keyframes mp-qelastic { 0%, 55% { transform: translateX(0) scale(1); } 66% { transform: translateX(11px) scale(1.08, .94); } 78% { transform: translateX(-5px) scale(.96, 1.04); } 90% { transform: translateX(2px) scale(1.01); } }
+
+/* ---------- cinematic idea quad ---------- */
+
+.mp-quad {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.mp-qcell {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #09070f;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.mp-qstage, .mp-qcell > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.mp-qstage svg { width: 100%; height: 100%; display: block; }
+.mp-qcell::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, .36) 0%, transparent 42%, rgba(0, 0, 0, .62) 100%);
+  pointer-events: none;
+}
+.mp-qcell.no-img { background: radial-gradient(110% 90% at 50% 30%, #3b2445, #13101c); }
+.mp-qlabel, .mp-qname {
+  position: absolute;
+  z-index: 10;
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .7);
+}
+.mp-qlabel { top: 5px; left: 6px; padding: 1px 5px; border-radius: 999px; background: rgba(0, 0, 0, .48); border: 1px solid rgba(255, 255, 255, .16); }
+.mp-qname { left: 6px; bottom: 5px; font-weight: 600; }
+
+/* mini camera-movement schematic */
+.mp-qcam { position: absolute; inset: 0; background: #17111f; }
+.mp-qcam .mp-qgrid { transition: none; }
+.mp-qcam .mp-qgrid, .mp-qcam .mp-qfigure { animation: 3.5s ease-in-out infinite; }
+.mp-qcam-static .mp-qfigure { animation-name: mp-qc-breathe; }
+.mp-qcam-push .mp-qgrid, .mp-qcam-push .mp-qfigure { animation-name: mp-qc-push; }
+.mp-qcam-pull .mp-qgrid, .mp-qcam-pull .mp-qfigure { animation-name: mp-qc-pull; }
+.mp-qcam-truck .mp-qgrid { animation-name: mp-qc-truck-bg; }
+.mp-qcam-truck .mp-qfigure { animation-name: mp-qc-truck-fg; }
+.mp-qcam-arc .mp-qgrid { animation-name: mp-qc-arc-bg; }
+.mp-qcam-arc .mp-qfigure { animation-name: mp-qc-arc-fg; }
+.mp-qcam-tilt .mp-qgrid, .mp-qcam-tilt .mp-qfigure { animation-name: mp-qc-tilt; }
+.mp-qcam-handheld .mp-qgrid, .mp-qcam-handheld .mp-qfigure { animation-name: mp-qc-handheld; }
+.mp-qcam-dolly .mp-qgrid { animation-name: mp-qc-push; }
+.mp-qcam-dolly .mp-qfigure { animation-name: mp-qc-breathe; }
+.mp-qcam-crane .mp-qgrid, .mp-qcam-crane .mp-qfigure { animation-name: mp-qc-crane; }
+.mp-qcam-whip .mp-qgrid, .mp-qcam-whip .mp-qfigure { animation-name: mp-qc-whip; }
+.mp-qcam-orbit .mp-qgrid { animation-name: mp-qc-truck-bg; }
+.mp-qcam-orbit .mp-qfigure { animation-name: mp-qc-orbit; }
+.mp-qcam-steadicam .mp-qgrid { animation-name: mp-qc-truck-bg; }
+.mp-qcam-steadicam .mp-qfigure { animation-name: mp-qc-breathe; }
+
+@keyframes mp-qc-breathe { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+@keyframes mp-qc-push { 0%, 100% { transform: scale(.82); } 50% { transform: scale(1.24); } }
+@keyframes mp-qc-pull { 0%, 100% { transform: scale(1.24); } 50% { transform: scale(.82); } }
+@keyframes mp-qc-truck-bg { 0%, 100% { transform: translateX(8px); } 50% { transform: translateX(-8px); } }
+@keyframes mp-qc-truck-fg { 0%, 100% { transform: translateX(-8px); } 50% { transform: translateX(8px); } }
+@keyframes mp-qc-arc-bg { 0%, 100% { transform: translateX(10px) skewX(6deg); } 50% { transform: translateX(-10px) skewX(-6deg); } }
+@keyframes mp-qc-arc-fg { 0%, 100% { transform: translateX(-5px) scale(.94); } 50% { transform: translateX(5px) scale(1.08); } }
+@keyframes mp-qc-tilt { 0%, 100% { transform: translateY(12px); } 50% { transform: translateY(-12px); } }
+@keyframes mp-qc-handheld { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(2px, -1.5px); } 50% { transform: translate(-2px, 1px); } 75% { transform: translate(1px, 2px); } }
+@keyframes mp-qc-crane { 0%, 100% { transform: translateY(-14px); } 50% { transform: translateY(14px); } }
+@keyframes mp-qc-whip { 0%, 62%, 100% { transform: translateX(0); } 72% { transform: translateX(-26px); } 84% { transform: translateX(4px); } }
+@keyframes mp-qc-orbit { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.25); } }
+
+/* mini transition schematic */
+.mp-qtrans { position: absolute; inset: 0; overflow: hidden; background: #120c1c; }
+.mp-qtrans span { position: absolute; inset: 0; display: block; }
+.mp-qt-a { background: linear-gradient(135deg, #3b2548, #1d142b); }
+.mp-qt-b { background: linear-gradient(135deg, #b04a7e, #482155); }
+.mp-qt-flash { background: #fff; opacity: 0; }
+.mp-qt-cut .mp-qt-b { animation: mp-qt-cut 3.5s step-end infinite; }
+.mp-qt-flow .mp-qt-b { animation: mp-qt-flow 3.5s ease-in-out infinite; }
+.mp-qt-fade .mp-qt-b { animation: mp-qt-fade 3.5s ease-in-out infinite; }
+.mp-qt-flash .mp-qt-flash { animation: mp-qt-flash 3.5s ease-in-out infinite; }
+.mp-qt-flash .mp-qt-b { animation: mp-qt-fade 3.5s ease-in-out infinite; }
+.mp-qt-wipe .mp-qt-b { animation: mp-qt-wipe 3.5s ease-in-out infinite; }
+.mp-qt-split .mp-qt-b { clip-path: inset(0 0 0 50%); animation: mp-qt-split 3.5s ease-in-out infinite; }
+.mp-qt-shatter .mp-qt-b { clip-path: polygon(0 0, 52% 0, 44% 34%, 60% 52%, 42% 72%, 55% 100%, 0 100%); animation: mp-qt-shatter 3.5s ease-in-out infinite; }
+.mp-qt-flow .mp-qt-a { animation: mp-qc-truck-bg 3.5s ease-in-out infinite; }
+.mp-qt-flow .mp-qt-b { animation: mp-qc-truck-fg 3.5s ease-in-out infinite; }
+
+@keyframes mp-qt-cut { 0%, 49% { opacity: 0; } 50%, 88% { opacity: 1; } 89%, 100% { opacity: 0; } }
+@keyframes mp-qt-fade { 0%, 20% { opacity: 0; } 55%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@keyframes mp-qt-flash { 0%, 46% { opacity: 0; } 50% { opacity: .95; } 56%, 100% { opacity: 0; } }
+@keyframes mp-qt-wipe { 0%, 15% { transform: translateX(100%); } 55%, 75% { transform: translateX(0); } 100% { transform: translateX(-100%); } }
+@keyframes mp-qt-split { 0%, 20% { clip-path: inset(0 0 0 100%); } 55%, 78% { clip-path: inset(0 0 0 50%); } 100% { clip-path: inset(0 0 0 0); } }
+@keyframes mp-qt-shatter { 0%, 20% { opacity: 0; transform: scale(1.12); } 45%, 72% { opacity: 1; transform: scale(1); } 100% { opacity: .2; transform: scale(1.1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .motion-preview-pop .mp-stage *,
+  .motion-preview-pop .mp-qstage * { animation: none !important; }
+}

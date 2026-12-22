@@ -1,0 +1,404 @@
+/* ===== 造型选项悬停预览（步骤 03 服装 / 面料 / 发型 / 妆容 / 配饰 / 身材） =====
+ * Hovering a card or a body pill pops a popover that mirrors the camera / stage
+ * preview: same width, placement, motion. Top half shows the real reference
+ * photo (assets/previews/look/<scene>.jpg); the bottom strip keeps the looped
+ * inline SVG schematic, so it still degrades gracefully from file://.
+ */
+
+.look-preview-pop {
+  position: fixed;
+  z-index: 120;
+  width: 276px;
+  padding: 8px;
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 22px 54px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+.look-preview-pop.is-open { opacity: 1; visibility: visible; transform: none; }
+.look-preview-pop:not(.is-open) .lp-stage * { animation-play-state: paused !important; }
+
+.lp-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #07060b;
+  color: #fff0f6;
+  isolation: isolate;
+}
+.lp-stage::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), inset 0 0 40px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 30;
+}
+.lp-scene { position: absolute; inset: 0; overflow: hidden; }
+.lp-art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.lp-art path, .lp-art ellipse, .lp-art circle, .lp-art rect, .lp-art line { vector-effect: non-scaling-stroke; }
+
+.lp-bg { position: absolute; inset: 0; }
+.lp-bg-outfit { background: radial-gradient(120% 92% at 50% 18%, #3c2138 0%, #1d1226 55%, #0a0710 100%); }
+.lp-bg-fabric { background: radial-gradient(96% 84% at 50% 26%, #2d2542 0%, #161222 60%, #09070f 100%); }
+.lp-bg-hair { background: radial-gradient(86% 80% at 50% 30%, #4a3a60 0%, #261e3a 55%, #100c1b 100%); }
+.lp-bg-makeup { background: radial-gradient(88% 84% at 50% 36%, #4d2b3c 0%, #2c1927 58%, #130b14 100%); }
+.lp-bg-accessory { background: radial-gradient(104% 88% at 50% 22%, #35243f 0%, #1b1327 58%, #0b0812 100%); }
+.lp-bg-body { background: radial-gradient(94% 86% at 50% 28%, #2b334b 0%, #171b2d 60%, #0a0b15 100%); }
+.lp-bg-bodyMode { background: radial-gradient(92% 86% at 50% 30%, #203346 0%, #111c2a 60%, #080d15 100%); }
+
+.lp-floor {
+  position: absolute;
+  left: -10%;
+  right: -10%;
+  bottom: 0;
+  height: 22%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 85%);
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+.lp-body .lp-floor, .lp-bodyMode .lp-floor { display: none; }
+
+.lp-tag {
+  position: absolute;
+  top: 6px;
+  left: 7px;
+  z-index: 25;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.74);
+  background: rgba(0, 0, 0, 0.36);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+.lp-chips {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  z-index: 25;
+  display: flex;
+  gap: 3px;
+}
+.lp-chips i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4);
+}
+.lp-caption {
+  padding: 8px 4px 2px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 3px;
+  align-items: baseline;
+}
+.lp-outfit .lp-tag, .lp-fabric .lp-tag, .lp-hair .lp-tag, .lp-makeup .lp-tag, .lp-accessory .lp-tag, .lp-body .lp-tag, .lp-bodyMode .lp-tag { letter-spacing: 0.05em; }
+.lp-caption strong { font-size: 13px; color: var(--text); }
+.lp-caption .lp-en { font-size: 11px; color: var(--faint); }
+.lp-caption em { grid-column: 1 / -1; font-style: normal; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+
+/* ---------- shared SVG animation primitives ---------- */
+
+.lp-sheen { animation: lk-sheen 3.5s ease-in-out infinite; }
+.lp-sheen-slow { animation: lk-sheen 3.5s ease-in-out infinite; animation-delay: -1.05s; }
+.lp-sheen-soft { animation: lk-sheen-soft 3.5s ease-in-out infinite; }
+.lp-sheen-sharp { animation: lk-sheen-sharp 3.5s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.lp-sh-2 { animation-delay: -1.25s; }
+.lp-rim { animation: lk-rim 3.5s ease-in-out infinite; }
+.lp-pulse { animation: lk-pulse 3.5s ease-in-out infinite; }
+.lp-twinkle { animation: lk-twinkle 1.75s ease-in-out infinite; }
+.lp-sway-sm { transform-origin: 130px 32px; animation: lk-sway-sm 3.5s ease-in-out infinite; }
+.lp-sway { transform-origin: 130px 34px; animation: lk-sway 3.5s ease-in-out infinite; }
+.lp-sway-lg { transform-origin: 130px 34px; animation: lk-sway-lg 3.5s ease-in-out infinite; }
+.lp-neon-glow { animation: lk-neon 1.75s ease-in-out infinite; }
+
+/* ---------- fabric motion ---------- */
+
+.lp-cloth-sway-sm { transform-origin: 130px 20px; animation: lk-sway-sm 3.5s ease-in-out infinite; }
+.lp-cloth-sway { transform-origin: 130px 20px; animation: lk-sway 3.5s ease-in-out infinite; }
+.lp-flutter { transform-origin: 130px 20px; animation: lk-flutter 3.5s ease-in-out infinite; }
+.lp-fl-2 { animation-delay: -1.15s; }
+.lp-flutter-soft { transform-origin: 130px 20px; animation: lk-flutter-soft 3.5s ease-in-out infinite; }
+.lp-matte-light { animation: lk-matte 3.5s ease-in-out infinite; }
+.lp-velvet-glow { animation: lk-velvet 3.5s ease-in-out infinite; }
+
+/* ---------- hair motion ---------- */
+
+.lp-hair-sway-sm { transform-origin: 130px 32px; animation: lk-sway-sm 3.5s ease-in-out infinite; }
+.lp-hair-sway { transform-origin: 130px 32px; animation: lk-sway 3.5s ease-in-out infinite; }
+.lp-hair-sway-lg { transform-origin: 130px 32px; animation: lk-sway-lg 3.5s ease-in-out infinite; }
+.lp-hair-swing { animation: lk-hair-swing 3.5s ease-in-out infinite; }
+.lp-hair-bob { animation: lk-hair-bob 3.5s ease-in-out infinite; }
+.lp-hair-shine { animation: lk-hair-shine 3.5s ease-in-out infinite; }
+.lp-streak { animation: lk-streak 3.5s ease-in-out infinite; }
+.lp-st-2 { animation-delay: -0.85s; }
+.lp-st-3 { animation-delay: -1.6s; }
+.lp-st-4 { animation-delay: -2.3s; }
+
+/* ---------- makeup scene specifics ---------- */
+
+.lp-lips { color: #b85c64; }
+.lp-stage[data-scene="makeup-red_lip"] .lp-lips { color: #d61f3f; }
+.lp-stage[data-scene="makeup-nude_lip"] .lp-lips { color: #c68e86; }
+.lp-stage[data-scene="makeup-smoky"] .lp-lips { color: #a04a5c; }
+.lp-stage[data-scene="makeup-glitter"] .lp-lips { color: #c8557e; }
+.lp-stage[data-scene="makeup-cat_eye"] .lp-lips { color: #b0505d; }
+.lp-stage[data-scene="makeup-dewy_blush"] .lp-lips { color: #d97c8d; }
+.lp-stage[data-scene="makeup-graphic_liner"] .lp-lips { color: #9d4f66; }
+.lp-stage[data-scene="makeup-glossier"] .lp-lips { color: #c94a63; }
+.lp-stage[data-scene="makeup-mono_chrome"] .lp-lips { color: #b0526b; }
+.lp-stage[data-scene="makeup-fresh_bare"] .lp-lips { color: #cf9188; }
+
+.lp-dewy { animation: lk-pulse 3.5s ease-in-out infinite; }
+.lp-dewy-soft { animation: lk-pulse-soft 3.5s ease-in-out infinite; }
+.lp-lip-gloss { animation: lk-lipgloss 3.5s ease-in-out infinite; }
+.lp-smolder { animation: lk-pulse 3.5s ease-in-out infinite; }
+.lp-sm-2 { animation-delay: -1.4s; }
+.lp-wing { animation: lk-rim 3.5s ease-in-out infinite; }
+.lp-blush { animation: lk-pulse 3.5s ease-in-out infinite; }
+.lp-graphic { animation: lk-pulse-soft 3.5s ease-in-out infinite; }
+.lp-glossy-1 { animation: lk-pulse 3.5s ease-in-out infinite; }
+.lp-glossy-2 { animation: lk-pulse 3.5s ease-in-out infinite; animation-delay: -1.2s; }
+.lp-gloss-band { animation: lk-glossband 3.5s ease-in-out infinite; }
+
+/* ---------- accessory motion ---------- */
+
+.lp-swing-waist { animation: lk-swing-waist 3.5s ease-in-out infinite; }
+.lp-swing-ear { animation: lk-swing-ear 3.5s ease-in-out infinite; }
+.lp-se-2 { animation-delay: -0.9s; }
+.lp-glove { animation: lk-glow-soft 3.5s ease-in-out infinite; }
+.lp-boots { animation: lk-pulse-soft 3.5s ease-in-out infinite; }
+.lp-ribbon .lp-flutter { transform-origin: 148px 42px; }
+.lp-sash .lp-flutter { transform-origin: 141px 66px; }
+.lp-shades { animation: lk-pulse-soft 3.5s ease-in-out infinite; }
+.lp-glint-line { animation: lk-glint 3.5s ease-in-out infinite; }
+.lp-g2 { animation-delay: -1.4s; }
+.lp-cuffs { animation: lk-pulse 3.5s ease-in-out infinite; }
+.lp-sash { transform-origin: 141px 66px; }
+
+/* ---------- body motion ---------- */
+
+.lp-measure { animation: lk-measure 3.5s ease-in-out infinite; }
+.lp-measure-glow { animation: lk-pulse 3.5s ease-in-out infinite; }
+.lp-knob { animation: lk-knob 3.5s ease-in-out infinite; }
+.lp-ref-l { animation: lk-pulse-soft 3.5s ease-in-out infinite; }
+.lp-ref-r { animation: lk-glow-soft 3.5s ease-in-out infinite; }
+.lp-link { animation: lk-dash 1.2s linear infinite; }
+.lp-scan { animation: lk-scan 3.5s ease-in-out infinite; }
+.lp-check { transform-origin: 220px 30px; animation: lk-check 3.5s ease-in-out infinite; }
+
+/* ---------- keyframes ---------- */
+
+@keyframes lk-sheen {
+  0%, 8% { transform: translateX(-40px); opacity: 0.85; }
+  55%, 100% { transform: translateX(330px); opacity: 0.85; }
+}
+@keyframes lk-sheen-soft {
+  0% { transform: translateX(-60px); opacity: 0; }
+  18% { opacity: 0.95; }
+  70% { opacity: 0.9; }
+  85%, 100% { transform: translateX(340px); opacity: 0; }
+}
+@keyframes lk-sheen-sharp {
+  0%, 10% { transform: translateX(-50px); opacity: 0; }
+  16% { opacity: 1; }
+  60% { opacity: 0.95; }
+  72%, 100% { transform: translateX(330px); opacity: 0; }
+}
+@keyframes lk-pulse {
+  0%, 100% { opacity: 0.5; }
+  50% { opacity: 1; }
+}
+@keyframes lk-pulse-soft {
+  0%, 100% { opacity: 0.78; }
+  50% { opacity: 1; }
+}
+@keyframes lk-rim {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.95; }
+}
+@keyframes lk-twinkle {
+  0%, 100% { opacity: 0.18; }
+  45% { opacity: 1; }
+  60% { opacity: 0.75; }
+}
+@keyframes lk-sway-sm {
+  0%, 100% { transform: rotate(-0.9deg); }
+  50% { transform: rotate(0.9deg); }
+}
+@keyframes lk-sway {
+  0%, 100% { transform: rotate(-1.8deg); }
+  50% { transform: rotate(1.8deg); }
+}
+@keyframes lk-sway-lg {
+  0%, 100% { transform: rotate(-2.8deg); }
+  50% { transform: rotate(2.8deg); }
+}
+@keyframes lk-flutter {
+  0%, 100% { transform: rotate(-3.2deg) skewX(1.6deg); }
+  50% { transform: rotate(3.2deg) skewX(-1.6deg); }
+}
+@keyframes lk-flutter-soft {
+  0%, 100% { transform: translate(9px, -3px) rotate(-1.6deg); }
+  50% { transform: translate(9px, 1px) rotate(1.6deg); }
+}
+@keyframes lk-neon {
+  0%, 100% { filter: drop-shadow(0 0 1px rgba(217, 242, 74, 0.5)); opacity: 0.85; }
+  50% { filter: drop-shadow(0 0 4px rgba(217, 242, 74, 0.95)); opacity: 1; }
+}
+@keyframes lk-matte {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 0.95; }
+}
+@keyframes lk-velvet {
+  0%, 100% { transform: translate(-16px, 4px); opacity: 0.35; }
+  50% { transform: translate(14px, -4px); opacity: 1; }
+}
+@keyframes lk-hair-swing {
+  0%, 100% { transform: rotate(-9deg); }
+  45% { transform: rotate(10deg); }
+  70% { transform: rotate(4deg); }
+}
+@keyframes lk-hair-bob {
+  0%, 100% { transform: translateY(0) rotate(-1.5deg); }
+  50% { transform: translateY(-2.2px) rotate(1.5deg); }
+}
+@keyframes lk-hair-shine {
+  0%, 100% { opacity: 0.25; transform: translateX(-3px); }
+  50% { opacity: 0.85; transform: translateX(4px); }
+}
+@keyframes lk-streak {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
+@keyframes lk-lipgloss {
+  0%, 100% { opacity: 0.15; transform: translateX(-3px); }
+  50% { opacity: 0.8; transform: translateX(3px); }
+}
+@keyframes lk-glossband {
+  0%, 100% { transform: translateX(-24px); opacity: 0; }
+  40% { opacity: 0.9; }
+  75% { transform: translateX(64px); opacity: 0.5; }
+  100% { transform: translateX(92px); opacity: 0; }
+}
+@keyframes lk-swing-waist {
+  0%, 100% { transform: rotate(-2.6deg); }
+  50% { transform: rotate(2.6deg); }
+}
+@keyframes lk-swing-ear {
+  0%, 100% { transform: rotate(-7deg); }
+  50% { transform: rotate(7deg); }
+}
+@keyframes lk-glow-soft {
+  0%, 100% { filter: drop-shadow(0 0 1px rgba(255, 210, 160, 0.25)); opacity: 0.9; }
+  50% { filter: drop-shadow(0 0 4px rgba(255, 210, 160, 0.7)); opacity: 1; }
+}
+@keyframes lk-glint {
+  0%, 100% { transform: translateX(-11px); opacity: 0; }
+  35% { opacity: 0.75; }
+  65% { opacity: 0.75; }
+  85% { transform: translateX(13px); opacity: 0; }
+}
+@keyframes lk-measure {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+@keyframes lk-knob {
+  0%, 100% { transform: translateX(0); }
+  50% { transform: translateX(var(--dx, 14px)); }
+}
+@keyframes lk-scan {
+  0%, 6% { transform: translateY(0); opacity: 0.9; }
+  64% { transform: translateY(92px); opacity: 0.9; }
+  78%, 100% { transform: translateY(92px); opacity: 0; }
+}
+@keyframes lk-dash {
+  to { stroke-dashoffset: -16; }
+}
+@keyframes lk-check {
+  0%, 100% { transform: scale(0.9); opacity: 0.7; }
+  50% { transform: scale(1.08); opacity: 1; }
+}
+
+/* transform-box fallback so SVG rotation origins stay in viewBox units */
+.lp-art g, .lp-art path, .lp-art circle, .lp-art ellipse, .lp-art rect {
+  transform-box: view-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .look-preview-pop .lp-stage * { animation: none !important; }
+}
+
+/* ---------- real reference photo (top) + animated schematic strip (bottom) ---------- */
+
+.lp-real {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #0b0912;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.lp-real img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lp-real::after {
+  content: '参考图';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(0, 0, 0, 0.46);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.lp-meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding-top: 8px;
+}
+.lp-meta .lp-stage {
+  flex: 0 0 104px;
+  width: 104px;
+  border-radius: 8px;
+}
+.lp-meta .lp-caption {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: block;
+  padding: 1px 2px 2px 0;
+}
+.lp-meta .lp-caption strong { display: inline; font-size: 12.5px; }
+.lp-meta .lp-caption .lp-en { display: block; margin-top: 2px; font-size: 10.5px; line-height: 1.3; }
+.lp-meta .lp-caption em { display: block; margin-top: 4px; font-size: 11px; line-height: 1.4; }
+
+/* fallback: no reference photo on disk → original full-width schematic layout */
+.look-preview-pop.no-real .lp-meta { display: block; padding-top: 0; }
+.look-preview-pop.no-real .lp-meta .lp-stage { width: 100%; border-radius: 10px; }
+.look-preview-pop.no-real .lp-meta .lp-caption {
+  padding: 8px 4px 2px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 3px;
+  align-items: baseline;
+}
+.look-preview-pop.no-real .lp-meta .lp-caption strong { display: inline; font-size: 13px; }
+.look-preview-pop.no-real .lp-meta .lp-caption .lp-en { display: inline; margin-top: 0; font-size: 11px; }
+.look-preview-pop.no-real .lp-meta .lp-caption em { grid-column: 1 / -1; margin-top: 0; font-size: 11.5px; }

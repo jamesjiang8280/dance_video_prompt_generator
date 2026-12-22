@@ -20,17 +20,24 @@ if errorlevel 1 (
   exit /b 0
 )
 
-REM 端口占用检测：固定端口 16678，占用则拒绝启动，不自动改用其它端口
-netstat -ano | findstr ":%PORT% " | findstr /i "LISTENING" >nul
-if not errorlevel 1 (
-  echo 错误：端口 %PORT% 已被占用，无法启动新服务。
-  echo.
-  echo 当前占用 %PORT% 端口的进程：
-  netstat -ano | findstr ":%PORT% " | findstr /i "LISTENING"
-  echo.
-  echo 请先关闭占用该端口的进程，再重新运行本脚本，例如：
-  echo   for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":%PORT% " ^| findstr /i LISTENING') do taskkill /PID %%a /F
-  exit /b 1
+REM 端口占用检测：固定端口 16678，占用时自动关闭占用进程后继续启动
+set "FOUND=0"
+for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":%PORT% " ^| findstr /i "LISTENING"') do (
+  set "FOUND=1"
+  echo 检测到端口 %PORT% 已被占用，正在关闭进程 PID %%a ...
+  taskkill /PID %%a /F >nul 2>nul
+)
+if "%FOUND%"=="1" (
+  echo 正在等待端口释放...
+  ping -n 2 127.0.0.1 >nul
+  netstat -ano | findstr ":%PORT% " | findstr /i "LISTENING" >nul
+  if not errorlevel 1 (
+    echo 错误：无法关闭占用端口 %PORT% 的进程，请手动处理后重试。
+    echo 当前占用 %PORT% 端口的进程：
+    netstat -ano | findstr ":%PORT% " | findstr /i "LISTENING"
+    exit /b 1
+  )
+  echo 占用进程已关闭，继续启动服务。
 )
 
 echo 本地服务已启动：http://127.0.0.1:%PORT%/index.html

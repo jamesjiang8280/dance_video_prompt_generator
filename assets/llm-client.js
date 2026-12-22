@@ -17,6 +17,7 @@
     optimize: 'AI 优化 H3 提示词',
     test: '测试模型连接',
     discover: '获取可用模型列表',
+    audio: '音乐风格音频识别',
     chat: '模型对话'
   };
 
@@ -94,7 +95,7 @@
       model: ctx.model || '',
       systemPrompt: ctx.systemPrompt || '',
       userPrompt: ctx.userPrompt || '',
-      images: summarizeImages(ctx.images),
+      images: ctx.audioMode ? summarizeAudio(ctx.audio) : summarizeImages(ctx.images),
       request: ctx.options.traceRequest || null,
       note: ctx.options.traceNote || '',
       steps: [
@@ -494,6 +495,52 @@
     return { mediaType: match[1], data: match[2] };
   }
 
+  function estimateDataUrlBytes(dataUrl) {
+    var comma = String(dataUrl || '').indexOf(',');
+    if (comma === -1) return 0;
+    return Math.round((dataUrl.length - comma - 1) * 3 / 4);
+  }
+
+  function summarizeAudio(audio) {
+    if (!audio || !audio.dataUrl) return [];
+    var parsed = parseDataUrl(audio.dataUrl);
+    return [{
+      type: parsed ? parsed.mediaType : 'audio',
+      bytes: estimateDataUrlBytes(audio.dataUrl),
+      name: audio.name || ''
+    }];
+  }
+
+  // OpenAI input_audio format only accepts wav / mp3.
+  function openAudioFormat(mediaType, name) {
+    var mt = String(mediaType || '').toLowerCase();
+    if (mt.indexOf('mpeg') !== -1 || mt.indexOf('mp3') !== -1 || /\.mp3$/i.test(name || '')) return 'mp3';
+    return 'wav';
+  }
+
+  function audioUserContent(provider, userPrompt, audio) {
+    var parsed = parseDataUrl(audio && audio.dataUrl);
+    var mediaType = parsed ? parsed.mediaType : 'audio/wav';
+    var name = audio && audio.name ? String(audio.name) : '';
+    if (provider.protocol === 'anthropic-messages') {
+      throw new Error('Anthropic Claude 目前不支持音频输入，无法据此识别音乐风格。请切换到 Gemini 或支持音频的 OpenAI 模型，或改用本地分析。');
+    }
+    if (provider.protocol === 'google-generative-ai') {
+      var parts = [{ text: userPrompt }];
+      if (parsed) parts.push({ inline_data: { mime_type: parsed.mediaType, data: parsed.data } });
+      return parts;
+    }
+    // OpenAI chat completions with an audio-capable model (e.g. gpt-4o-audio-preview).
+    var openaiParts = [{ type: 'text', text: userPrompt }];
+    if (parsed) {
+      openaiParts.push({
+        type: 'input_audio',
+        input_audio: { data: parsed.data, format: openAudioFormat(mediaType, name) }
+      });
+    }
+    return openaiParts;
+  }
+
   function visionUserContent(provider, userPrompt, images) {
     var list = Array.isArray(images) ? images.filter(function (img) { return img && img.dataUrl; }) : [];
     if (provider.protocol === 'anthropic-messages') {
@@ -544,6 +591,35 @@
         model: model, temperature: temperature, max_tokens: maxTokens,
         messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: content }]
       };
+    }
+    return { url: url, options: { method: 'POST', headers: headers, body: JSON.stringify(body) } };
+  }
+
+  function buildAudioRequest(provider, key, model, systemPrompt, userPrompt, audio, options) {
+    var settings = Settings.getSettings();
+    var temperature = options && isFinite(Number(options.temperature)) ? Number(options.temperature) : settings.temperature;
+    var maxTokens = options && isFinite(Number(options.maxTokens)) ? Number(options.maxTokens) : settings.maxTokens;
+    var content = audioUserContent(provider, userPrompt, audio);
+    var url, body, headers;
+
+    if (provider.protocol === 'google-generative-ai') {
+      url = baseFor(provider) + '/models/' + encodeURIComponent(model) + ':generateContent';
+      if (key) url += '?key=' + encodeURIComponent(key);
+      headers = headersFor(provider, key);
+      body = {
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: 'user', parts: content }],
+        generationConfig: { temperature: temperature, maxOutputTokens: maxTokens }
+      };
+    } else if (provider.protocol === 'openai-completions') {
+      url = baseFor(provider) + '/chat/completions';
+      headers = headersFor(provider, key);
+      body = {
+        model: model, temperature: temperature, max_tokens: maxTokens,
+        messages: [{ role: 'system', content: systemPrompt }, { role: 'user', content: content }]
+      };
+    } else {
+      throw new Error('该提供方协议（' + (provider.protocol || '-') + '）不支持音频输入识别音乐风格。');
     }
     return { url: url, options: { method: 'POST', headers: headers, body: JSON.stringify(body) } };
   }
@@ -606,9 +682,13 @@
       Object.keys(ctx.options || {}).forEach(function (key) { reqOptions[key] = ctx.options[key]; });
       reqOptions.maxTokens = budgetOverride;
       try {
-        built = ctx.vision
-          ? buildVisionRequest(ctx.provider, ctx.key, ctx.model, ctx.systemPrompt, ctx.userPrompt, ctx.images, reqOptions)
-          : buildChatRequest(ctx.provider, ctx.key, ctx.model, ctx.systemPrompt, ctx.userPrompt, reqOptions);
+        if (ctx.audioMode) {
+          built = buildAudioRequest(ctx.provider, ctx.key, ctx.model, ctx.systemPrompt, ctx.userPrompt, ctx.audio, reqOptions);
+        } else if (ctx.vision) {
+          built = buildVisionRequest(ctx.provider, ctx.key, ctx.model, ctx.systemPrompt, ctx.userPrompt, ctx.images, reqOptions);
+        } else {
+          built = buildChatRequest(ctx.provider, ctx.key, ctx.model, ctx.systemPrompt, ctx.userPrompt, reqOptions);
+        }
       } catch (error) {
         return Promise.reject(error);
       }
@@ -683,21 +763,60 @@
       if (emptyHadReasoning) {
         return new Error('模型只输出了思考内容，没有返回正文' + suffix + '。请换一个模型或调整提示词。');
       }
-      return new Error((ctx.vision ? '模型返回了空内容，请换一个多模态模型' : '模型返回了空内容，请换一个模型或调整提示词') + suffix);
+      var emptyHint = ctx.audioMode
+        ? '模型返回了空内容，请换一个支持音频理解的多模态模型（如 Gemini）'
+        : (ctx.vision ? '模型返回了空内容，请换一个多模态模型' : '模型返回了空内容，请换一个模型或调整提示词');
+      return new Error(emptyHint + suffix);
     }
 
     function finalize(result) {
       var text = String(result && result.text != null ? result.text : received).trim();
       if (text) {
-        if (round) {
-          Trace.complete(round, {
-            replyText: text,
-            reasoning: reasoning || '',
-            usage: (result && result.usage) || usage,
-            streamed: Boolean(result && result.streamed)
-          });
+        var validationMessage = '';
+        var valid = true;
+        if (ctx.options && typeof ctx.options.validateResult === 'function') {
+          try {
+            valid = Boolean(ctx.options.validateResult(text));
+          } catch (error) {
+            valid = false;
+            validationMessage = error && error.message ? error.message : String(error);
+          }
         }
-        return text;
+        if (valid) {
+          if (round) {
+            Trace.complete(round, {
+              replyText: text,
+              reasoning: reasoning || '',
+              usage: (result && result.usage) || usage,
+              streamed: Boolean(result && result.streamed)
+            });
+          }
+          return text;
+        }
+        var boostedInvalid = retries < 2 ? nextBudget(budget) : 0;
+        if (boostedInvalid) {
+          retries += 1;
+          var note = validationMessage || (ctx.options && ctx.options.validationError) || '模型返回内容未通过校验';
+          if (round) {
+            Trace.addStep(round, {
+              key: 'retry-invalid-' + retries,
+              label: '返回内容不完整，自动提高上限重试（第 ' + retries + ' 次）',
+              status: 'done',
+              detail: note + '；max_tokens ' + budget + ' → ' + boostedInvalid +
+                (finishReason ? '（finish_reason=' + finishReason + '）' : '')
+            });
+          }
+          budget = boostedInvalid;
+          received = '';
+          reasoning = '';
+          usage = null;
+          finishReason = '';
+          return runAttempt(budget).then(finalize);
+        }
+        var invalidError = (validationMessage || (ctx.options && ctx.options.validationError) || '模型返回内容未通过校验') +
+          (finishReason ? '（finish_reason=' + finishReason + '）' : '') +
+          (retries ? '；已自动提高上限重试 ' + retries + ' 次仍失败' : '');
+        throw new Error(invalidError);
       }
       emptyHadReasoning = Boolean(reasoning) || emptyHadReasoning;
       var boosted = retries < 2 && finishReason === 'length' ? nextBudget(budget) : 0;
@@ -758,6 +877,22 @@
       userPrompt: userPrompt,
       images: images,
       vision: true,
+      options: options || {}
+    });
+  }
+
+  function chatWithAudio(providerId, model, systemPrompt, userPrompt, audio, options) {
+    var provider = Settings.getProvider(providerId);
+    var key = Settings.getKey(providerId);
+    return executeChat({
+      provider: provider,
+      providerId: providerId,
+      key: key,
+      model: model,
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+      audio: audio || null,
+      audioMode: true,
       options: options || {}
     });
   }
@@ -889,6 +1024,7 @@
   global.LLMClient = {
     chat: chat,
     chatWithVision: chatWithVision,
+    chatWithAudio: chatWithAudio,
     discoverModels: discoverModels,
     testConnection: testConnection,
     extractText: extractText,
